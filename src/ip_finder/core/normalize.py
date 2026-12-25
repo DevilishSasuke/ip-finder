@@ -26,6 +26,7 @@ _RESOURCE_TYPE_KINDS = {
     "media": EvidenceKind.MEDIA,
     "font": EvidenceKind.FONT,
     "websocket": EvidenceKind.WEBSOCKET,
+    "iframe": EvidenceKind.IFRAME,
     "manifest": EvidenceKind.MANIFEST,
 }
 
