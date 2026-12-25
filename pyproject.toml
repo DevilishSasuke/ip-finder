@@ -1,0 +1,92 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ip-finder"
+version = "0.1.0"
+description = "Smart collector of domains, IP addresses and CIDRs for split-tunnel routing."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "playwright>=1.45,<2",
+    "pydantic>=2.7,<3",
+    "pydantic-settings>=2.3,<3",
+    "typer>=0.12,<1",
+    "rich>=13.7,<15",
+    "httpx>=0.27,<1",
+    "dnspython>=2.6,<3",
+    "tldextract>=5.1,<6",
+    "PyYAML>=6.0,<7",
+    "platformdirs>=4.2,<5",
+    "Jinja2>=3.1,<4",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.1,<10",
+    "pytest-asyncio>=0.23,<2",
+    "respx>=0.21,<1",
+    "import-linter>=2.0,<3",
+    "ruff>=0.5,<1",
+    "mypy>=1.10,<3",
+]
+
+[project.scripts]
+ip-finder = "ip_finder.cli.app:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ip_finder"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = '-ra --strict-markers --strict-config -m "not live"'
+markers = [
+    "live: requires live internet access and is excluded from the default offline run",
+]
+asyncio_mode = "strict"
+asyncio_default_fixture_loop_scope = "function"
+asyncio_default_test_loop_scope = "function"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["ip_finder"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+mypy_path = "src"
+files = ["src", "tests"]
+
+[tool.importlinter]
+root_package = "ip_finder"
+include_external_packages = false
+
+[[tool.importlinter.contracts]]
+name = "Layers: cli -> services -> domain layers -> contracts"
+type = "layers"
+layers = [
+    "ip_finder.cli",
+    "ip_finder.services",
+    "ip_finder.core | ip_finder.storage | ip_finder.exporters | ip_finder.reporters",
+    "ip_finder.contracts",
+]
+
+[[tool.importlinter.contracts]]
+name = "Core, storage, exporters and reporters are independent"
+type = "independence"
+modules = [
+    "ip_finder.core",
+    "ip_finder.storage",
+    "ip_finder.exporters",
+    "ip_finder.reporters",
+]
