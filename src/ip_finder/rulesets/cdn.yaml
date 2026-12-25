@@ -1,0 +1,47 @@
+# Starter registry of shared CDN / shared cloud networks.
+# A host/IP is flagged as shared CDN when its origin ASN is listed, when a CNAME
+# target ends with cname_suffixes, or when its own hostname ends with host_suffixes.
+# IPs of shared CDNs are excluded from export unless --force-shared-cdn is given.
+version: "2026.12.1"
+providers:
+  - id: cloudflare
+    name: Cloudflare
+    asns:
+      - 13335
+    cname_suffixes:
+      - cdn.cloudflare.net
+  - id: akamai
+    name: Akamai
+    asns:
+      - 20940
+      - 16625
+    cname_suffixes:
+      - akamaiedge.net
+      - akamai.net
+      - edgesuite.net
+      - edgekey.net
+      - akadns.net
+  - id: fastly
+    name: Fastly
+    asns:
+      - 54113
+    cname_suffixes:
+      - fastly.net
+      - fastlylb.net
+  - id: aws-cloudfront
+    name: Amazon CloudFront / AWS
+    asns:
+      - 16509
+    cname_suffixes:
+      - cloudfront.net
+    host_suffixes:
+      - cloudfront.net
+  - id: google
+    name: Google Global Cache
+    asns:
+      - 15169
+    host_suffixes:
+      - googlevideo.com
+      - ytimg.com
+      - ggpht.com
+      - googleusercontent.com

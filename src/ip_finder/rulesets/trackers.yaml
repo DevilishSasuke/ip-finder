@@ -1,0 +1,49 @@
+# Starter tracker/ads list. A rule matches the domain itself and every subdomain.
+# Trackers stay visible in reports but are excluded from export.
+version: "2026.12.1"
+rules:
+  - id: google-analytics
+    domain: google-analytics.com
+    note: Google Analytics / GA4
+  - id: google-tag-manager
+    domain: googletagmanager.com
+    note: Google Tag Manager
+  - id: doubleclick
+    domain: doubleclick.net
+    note: Google advertising and retargeting
+  - id: google-adservices
+    domain: googleadservices.com
+    note: Google Ads conversion tracking
+  - id: google-syndication
+    domain: googlesyndication.com
+    note: Google AdSense / syndicated ads
+  - id: yandex-metrika
+    domain: mc.yandex.ru
+    note: Yandex Metrica
+  - id: mail-ru-top
+    domain: top-fwz1.mail.ru
+    note: Mail.ru top counter
+  - id: mail-ru-ads
+    domain: ad.mail.ru
+    note: Mail.ru advertising
+  - id: facebook-pixel
+    domain: connect.facebook.net
+    note: Meta Pixel
+  - id: microsoft-clarity
+    domain: clarity.ms
+    note: Microsoft Clarity
+  - id: hotjar
+    domain: hotjar.com
+    note: Hotjar analytics
+  - id: scorecardresearch
+    domain: scorecardresearch.com
+    note: Comscore / ScorecardResearch
+  - id: amazon-adsystem
+    domain: amazon-adsystem.com
+    note: Amazon advertising
+  - id: criteo
+    domain: criteo.com
+    note: Criteo retargeting
+  - id: adriver
+    domain: adriver.ru
+    note: AdRiver advertising

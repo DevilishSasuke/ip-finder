@@ -1,0 +1,45 @@
+# Shared platforms that must not be collapsed to the platform root.
+# The PSL private section normally already preserves the tenant label; these
+# exceptions are a deliberate safety net and a customization point. If PSL only
+# yields the base itself, keep_labels labels below the base are preserved.
+version: "2026.12.1"
+exceptions:
+  - base: cloudfront.net
+    keep_labels: 1
+    note: CloudFront distributions
+  - base: amazonaws.com
+    keep_labels: 1
+    note: AWS endpoints; PSL private suffixes preserve bucket/service labels
+  - base: workers.dev
+    keep_labels: 1
+    note: Cloudflare Workers
+  - base: pages.dev
+    keep_labels: 1
+    note: Cloudflare Pages
+  - base: github.io
+    keep_labels: 1
+    note: GitHub Pages
+  - base: netlify.app
+    keep_labels: 1
+    note: Netlify sites
+  - base: vercel.app
+    keep_labels: 1
+    note: Vercel deployments
+  - base: herokuapp.com
+    keep_labels: 1
+    note: Heroku apps
+  - base: appspot.com
+    keep_labels: 1
+    note: Google App Engine apps
+  - base: blogspot.com
+    keep_labels: 1
+    note: Blogger blogs
+  - base: azurewebsites.net
+    keep_labels: 1
+    note: Azure App Service sites
+  - base: fly.dev
+    keep_labels: 1
+    note: Fly.io apps
+  - base: onrender.com
+    keep_labels: 1
+    note: Render services

@@ -30,6 +30,7 @@ dev = [
     "import-linter>=2.0,<3",
     "ruff>=0.5,<1",
     "mypy>=1.10,<3",
+    "types-PyYAML>=6.0,<7",
 ]
 
 [project.scripts]
@@ -89,4 +90,61 @@ modules = [
     "ip_finder.storage",
     "ip_finder.exporters",
     "ip_finder.reporters",
+]
+
+[[tool.importlinter.contracts]]
+name = "CLI must not import domain layers directly"
+type = "forbidden"
+source_modules = ["ip_finder.cli"]
+forbidden_modules = [
+    "ip_finder.core",
+    "ip_finder.storage",
+    "ip_finder.exporters",
+    "ip_finder.reporters",
+    "ip_finder.rulesets",
+]
+
+[[tool.importlinter.contracts]]
+name = "Domain layers depend only on contracts"
+type = "forbidden"
+source_modules = [
+    "ip_finder.core",
+    "ip_finder.storage",
+    "ip_finder.exporters",
+    "ip_finder.reporters",
+]
+forbidden_modules = [
+    "ip_finder.config",
+    "ip_finder.rulesets",
+    "ip_finder.services",
+    "ip_finder.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "Config depends only on contracts"
+type = "forbidden"
+source_modules = ["ip_finder.config"]
+forbidden_modules = [
+    "ip_finder.core",
+    "ip_finder.storage",
+    "ip_finder.exporters",
+    "ip_finder.reporters",
+    "ip_finder.rulesets",
+    "ip_finder.services",
+    "ip_finder.cli",
+]
+
+[[tool.importlinter.contracts]]
+name = "Ruleset data package has no ip_finder imports"
+type = "forbidden"
+source_modules = ["ip_finder.rulesets"]
+forbidden_modules = [
+    "ip_finder.contracts",
+    "ip_finder.core",
+    "ip_finder.storage",
+    "ip_finder.exporters",
+    "ip_finder.reporters",
+    "ip_finder.config",
+    "ip_finder.services",
+    "ip_finder.cli",
 ]

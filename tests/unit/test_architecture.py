@@ -23,3 +23,13 @@ def test_import_boundaries_are_respected() -> None:
 
     output = f"{completed.stdout}\n{completed.stderr}"
     assert completed.returncode == 0, output
+    for expected in (
+        "Layers: cli -> services -> domain layers -> contracts KEPT",
+        "Core, storage, exporters and reporters are independent KEPT",
+        "CLI must not import domain layers directly KEPT",
+        "Domain layers depend only on contracts KEPT",
+        "Config depends only on contracts KEPT",
+        "Ruleset data package has no ip_finder imports KEPT",
+    ):
+        assert expected in output
+    assert "0 broken" in output

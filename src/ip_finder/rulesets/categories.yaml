@@ -1,0 +1,58 @@
+# Starter rules for non-core, non-tracker categories. A rule matches the domain
+# itself and every subdomain; the most specific (longest) matching domain wins.
+# Allowed categories here: media_cdn, auth_captcha, third_party.
+# core and trackers_ads are assigned by the core policy, not by this file.
+version: "2026.12.1"
+rules:
+  - id: youtube-images
+    domain: ytimg.com
+    category: media_cdn
+    note: YouTube image and script CDN
+  - id: google-video
+    domain: googlevideo.com
+    category: media_cdn
+    note: Google video delivery
+  - id: google-user-content
+    domain: ggpht.com
+    category: media_cdn
+    note: Google user content and images
+  - id: vk-user-content
+    domain: userapi.com
+    category: media_cdn
+    note: VK user content and media
+  - id: vk-cdn
+    domain: vk-cdn.net
+    category: media_cdn
+    note: VK static and media CDN
+  - id: twitch-video
+    domain: ttvnw.net
+    category: media_cdn
+    note: Twitch video delivery
+  - id: twitch-images
+    domain: jtvnw.net
+    category: media_cdn
+    note: Twitch images and assets
+  - id: github-assets
+    domain: githubassets.com
+    category: media_cdn
+    note: GitHub static assets
+  - id: github-user-content
+    domain: githubusercontent.com
+    category: media_cdn
+    note: GitHub avatars and raw user content
+  - id: google-recaptcha
+    domain: recaptcha.net
+    category: auth_captcha
+    note: Google reCAPTCHA
+  - id: hcaptcha
+    domain: hcaptcha.com
+    category: auth_captcha
+    note: hCaptcha
+  - id: cloudflare-challenges
+    domain: challenges.cloudflare.com
+    category: auth_captcha
+    note: Cloudflare Turnstile and challenge pages
+  - id: google-accounts
+    domain: accounts.google.com
+    category: auth_captcha
+    note: Google authentication

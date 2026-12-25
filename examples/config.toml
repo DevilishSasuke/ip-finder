@@ -1,0 +1,40 @@
+# Default ip-finder configuration. Copy this file to your user config directory
+# or pass it explicitly with `--config`. All sections are optional.
+
+schema_version = 1
+
+# Optional directory with overlay files: trackers.yaml, categories.yaml,
+# collapse.yaml, cdn.yaml. Relative paths are resolved from this file's folder.
+# rulesets_dir = "rulesets"
+
+[capture]
+navigation_timeout_s = 45.0
+settle_timeout_s = 5.0
+scroll_steps = 6
+scroll_pause_s = 0.5
+max_scan_s = 90.0
+
+[dns]
+system_fallback = true
+timeout_s = 5.0
+
+[[dns.doh_endpoints]]
+name = "cloudflare"
+url = "https://cloudflare-dns.com/dns-query"
+
+[[dns.doh_endpoints]]
+name = "google"
+url = "https://dns.google/dns-query"
+
+[asn]
+success_ttl_days = 30
+error_ttl_hours = 1.0
+timeout_s = 5.0
+ripestat_url = "https://stat.ripe.net/data/prefix-overview/data.json"
+
+# Optional proxy for future use. When enabled, DNS fallback outside the proxy
+# is forbidden, so dns.system_fallback must be set to false.
+# [proxy]
+# server = "socks5://127.0.0.1:1080"
+# username = "user"
+# password = "change-me"
