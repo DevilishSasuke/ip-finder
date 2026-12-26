@@ -3,9 +3,10 @@
 CLI-утилита для сбора доменов, IP-адресов и CIDR-подсетей, необходимых для
 split-tunneling: через VPN должны идти только выбранные сайты.
 
-> Статус: Этап 5 — резолв и обогащение (IP scope, DoH JSON/RFC 8484, CNAME,
-> ASN/BGP с TTL-кэшем, общие CDN, `enrich_scan_result`); офлайн-проверки
-> зелёные. Прикладные CLI-команды появятся на Этапе 6.
+> Статус: Этап 5 — резолв и обогащение + заморозка ядра завершён (IP scope,
+> DoH JSON/RFC 8484, CNAME, ASN/BGP с TTL-кэшем, общие CDN,
+> `enrich_scan_result`); офлайн-проверки зелёные, `core/` и `contracts/`
+> заморожены. Прикладные CLI-команды появятся на Этапе 6.
 
 ## Требования
 
@@ -43,7 +44,9 @@ py -3.11 -m venv .venv
   DoH-клиент (JSON и RFC 8484 wire) с CNAME-цепочками и системным фоллбэком только
   вне proxy, Team Cymru/RIPEstat для ASN/BGP с TTL-кэшем (30 дней успех, 1 час
   ошибка), определение общих CDN и `enrich_scan_result` с неизменяемыми снимками
-  и типизированными предупреждениями.
+  и типизированными предупреждениями; по умолчанию обогащаются только
+  active-хосты с observed-evidence, passive-only — при явном
+  `EnrichmentOptions(enrich_passive=True)`.
 - `ip_finder.core.capture` — живой перехват Chromium через Playwright: режимы
   headless и interactive, одноразовый или постоянный профиль, проброс proxy без
   сохранения секретов, перехват страниц/фреймов/popup/WebSocket, пассивные

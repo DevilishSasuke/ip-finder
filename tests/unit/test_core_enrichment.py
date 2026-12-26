@@ -270,6 +270,81 @@ async def test_enrich_scan_result_populates_ips_asn_bgp_and_shared_cdn_warning(
 
 
 @pytest.mark.asyncio
+async def test_enrich_scan_result_skips_passive_only_hosts_by_default(
+    bundled_rules: RulesBundle,
+) -> None:
+    assert EnrichmentOptions().enrich_passive is False
+
+    active = _host("www.example.com")
+    active_tracker = _host(
+        "tracker.example.com",
+        category=HostCategory.TRACKERS_ADS,
+        disposition=ExportDisposition.EXCLUDED_TRACKER,
+    )
+    passive_csp = _host(
+        "api.example.com",
+        category=HostCategory.THIRD_PARTY,
+        disposition=ExportDisposition.PASSIVE_CANDIDATE,
+        evidence=(
+            make_passive_evidence(
+                EvidenceSource.CSP,
+                detail="connect-src https://api.example.com",
+            ),
+        ),
+    )
+    passive_san = _host(
+        "san.example.com",
+        category=HostCategory.THIRD_PARTY,
+        disposition=ExportDisposition.PASSIVE_CANDIDATE,
+        evidence=(
+            make_passive_evidence(
+                EvidenceSource.SAN,
+                detail="certificate SAN san.example.com",
+            ),
+        ),
+    )
+    input_scan = _scan(active, passive_csp, active_tracker, passive_san)
+    dns = FakeDnsResolver(
+        {
+            "www.example.com": _dns_result(
+                "www.example.com",
+                addresses=(_resolved("93.184.216.34"),),
+            ),
+            "tracker.example.com": _dns_result(
+                "tracker.example.com",
+                addresses=(_resolved("93.184.216.35"),),
+            ),
+            "api.example.com": _dns_result(
+                "api.example.com",
+                addresses=(_resolved("93.184.216.36"),),
+            ),
+            "san.example.com": _dns_result(
+                "san.example.com",
+                addresses=(_resolved("93.184.216.37"),),
+            ),
+        }
+    )
+    asn = FakeAsnClient(lambda address, _call: _asn_result(address, prefix="93.184.216.0/24"))
+
+    enriched = await enrich_scan_result(
+        input_scan,
+        rules=bundled_rules,
+        dns_resolver=dns,
+        asn_resolver=asn,
+    )
+
+    assert dns.calls == ["www.example.com", "tracker.example.com"]
+    assert asn.calls == ["93.184.216.34", "93.184.216.35"]
+    assert [record.address for record in enriched.hosts[0].ips] == ["93.184.216.34"]
+    assert [record.address for record in enriched.hosts[2].ips] == ["93.184.216.35"]
+    assert enriched.hosts[1] == passive_csp
+    assert enriched.hosts[3] == passive_san
+    assert all(host.cname_chain == () for host in enriched.hosts)
+    assert enriched.warnings == ()
+    assert input_scan.hosts == (active, passive_csp, active_tracker, passive_san)
+
+
+@pytest.mark.asyncio
 async def test_passive_candidate_gets_cname_provenance_without_becoming_observed(
     bundled_rules: RulesBundle,
 ) -> None:
@@ -308,14 +383,19 @@ async def test_passive_candidate_gets_cname_provenance_without_becoming_observed
         )
     )
 
+    options = EnrichmentOptions(enrich_passive=True)
     enriched = await enrich_scan_result(
         input_scan,
         rules=bundled_rules,
         dns_resolver=dns,
         asn_resolver=asn,
+        options=options,
     )
     host = enriched.hosts[0]
 
+    assert dns.calls == ["api.example.com"]
+    assert asn.calls == ["93.184.216.34"]
+    assert [record.address for record in host.ips] == ["93.184.216.34"]
     assert host.cname_chain == ("edge.example.net", "api.cdn.example.org")
     assert host.category is HostCategory.THIRD_PARTY
     assert host.disposition is ExportDisposition.PASSIVE_CANDIDATE
@@ -350,6 +430,7 @@ async def test_passive_candidate_gets_cname_provenance_without_becoming_observed
                 )
             )
         ),
+        options=options,
     )
     assert repeated.hosts[0].evidence == host.evidence
 

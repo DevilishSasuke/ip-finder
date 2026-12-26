@@ -52,7 +52,10 @@ _MAX_ASN = 4_294_967_295
 
 @dataclass(frozen=True, slots=True)
 class EnrichmentOptions:
-    """Core-side enrichment settings equivalent to config values without imports."""
+    """Core-side enrichment settings equivalent to config values without imports.
+
+    Passive-only hosts are resolved only when ``enrich_passive`` is true.
+    """
 
     doh_endpoints: tuple[DohEndpointLike, ...] = DEFAULT_DOH_ENDPOINTS
     ripestat_url: str = DEFAULT_RIPESTAT_URL
@@ -63,6 +66,11 @@ class EnrichmentOptions:
     max_cname_depth: int = 8
     success_ttl_days: int = 30
     error_ttl_hours: float = 1.0
+    enrich_passive: bool = False
+
+
+def _is_active_host(host: HostRecord) -> bool:
+    return any(item.source is EvidenceSource.OBSERVED for item in host.evidence)
 
 
 def _normalize_cname_chain(values: Iterable[str]) -> tuple[str, ...]:
@@ -84,7 +92,7 @@ def _with_cname_provenance(host: HostRecord, chain: tuple[str, ...]) -> tuple[Ev
     """Attach a discovered CNAME chain as passive evidence, never as observed."""
     if not chain:
         return host.evidence
-    if any(item.source is EvidenceSource.OBSERVED for item in host.evidence):
+    if _is_active_host(host):
         return host.evidence
     detail = "DNS CNAME chain: " + " -> ".join(chain)
     if any(
@@ -174,6 +182,9 @@ async def enrich_scan_result(
         new_hosts: list[HostRecord] = []
         collected_warnings: list[ScanWarning] = []
         for host in scan.hosts:
+            if not resolved_options.enrich_passive and not _is_active_host(host):
+                new_hosts.append(host)
+                continue
             try:
                 dns_result = await resolver.resolve(host.hostname)
             except Exception:
