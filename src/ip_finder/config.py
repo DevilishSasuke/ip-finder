@@ -21,6 +21,7 @@ class ConfigError(Exception):
 class DohEndpoint(ContractModel):
     name: RuleId
     url: HttpsUrl
+    format: Literal["json", "wire"] = "json"
 
 
 DEFAULT_DOH_ENDPOINTS: tuple[DohEndpoint, ...] = (

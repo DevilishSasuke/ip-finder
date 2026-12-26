@@ -18,6 +18,7 @@ from ip_finder.contracts.benchmark import (
     summarize_benchmark,
     validate_benchmark_pattern,
 )
+from ip_finder.contracts.enrichment import AsnCacheEntry
 from ip_finder.contracts.enums import (
     BenchmarkErrorCode,
     BenchmarkSiteStatus,
@@ -99,6 +100,7 @@ from ip_finder.contracts.validators import (
 
 __all__ = [
     "Asn",
+    "AsnCacheEntry",
     "BenchmarkError",
     "BenchmarkErrorCode",
     "BenchmarkIpCheck",

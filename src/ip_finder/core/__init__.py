@@ -1,5 +1,23 @@
 """Offline collection core: normalization, collapsing, classification and capture."""
 
+from ip_finder.core.asn import (
+    DEFAULT_RIPESTAT_URL,
+    AsnClient,
+    AsnLookupError,
+    AsnLookupResult,
+    CachedAsnResolver,
+    FallbackAsnClient,
+    RipestatAsnClient,
+    TeamCymruAsnClient,
+    validate_bgp_prefix,
+)
+from ip_finder.core.cache import (
+    EnrichmentCache,
+    MemoryEnrichmentCache,
+    asn_cache_key,
+    require_aware_utc,
+    utc_now,
+)
 from ip_finder.core.capture.evidence import EvidenceCollector
 from ip_finder.core.capture.protocols import (
     BrowserSession,
@@ -12,6 +30,7 @@ from ip_finder.core.capture.protocols import (
     RequestEvent,
 )
 from ip_finder.core.capture.service import capture_scan
+from ip_finder.core.cdn import match_shared_cdn
 from ip_finder.core.classify import (
     classify_host,
     domain_matches,
@@ -22,6 +41,25 @@ from ip_finder.core.collapse import (
     HostCollapser,
     PslResolver,
     TldextractPslResolver,
+)
+from ip_finder.core.dns import (
+    DEFAULT_DOH_ENDPOINTS,
+    DnsLookupResult,
+    DnsResolver,
+    DohClient,
+    DohEndpoint,
+    DohEndpointLike,
+    DohQueryError,
+    DohResolver,
+    ResolvedAddress,
+    SystemLookup,
+)
+from ip_finder.core.enrichment import EnrichmentOptions, enrich_scan_result
+from ip_finder.core.ip_scope import (
+    canonical_ip,
+    classify_ip_scope,
+    is_fake_ip,
+    is_public_ip,
 )
 from ip_finder.core.normalize import (
     NormalizationError,
@@ -44,28 +82,59 @@ __all__ = [
     "BrowserSessionFactory",
     "CaptureError",
     "CaptureObserver",
+    "DEFAULT_DOH_ENDPOINTS",
+    "DEFAULT_RIPESTAT_URL",
+    "DnsLookupResult",
+    "DnsResolver",
+    "DohClient",
+    "DohEndpoint",
+    "DohEndpointLike",
+    "DohQueryError",
+    "DohResolver",
+    "EnrichmentCache",
+    "EnrichmentOptions",
     "EvidenceCollector",
     "HostCollapser",
     "HostPolicyError",
+    "MemoryEnrichmentCache",
     "NavigationError",
     "NavigationTimeoutError",
     "NormalizationError",
     "PageClosedError",
     "PslResolver",
     "RequestEvent",
+    "ResolvedAddress",
+    "RipestatAsnClient",
+    "SystemLookup",
+    "TeamCymruAsnClient",
     "TldextractPslResolver",
+    "AsnClient",
+    "AsnLookupError",
+    "AsnLookupResult",
+    "CachedAsnResolver",
+    "FallbackAsnClient",
+    "asn_cache_key",
     "build_host_record",
+    "canonical_ip",
     "capture_scan",
     "classify_host",
+    "classify_ip_scope",
     "domain_matches",
+    "enrich_scan_result",
     "evidence_kind_for_resource_type",
     "filter_exportable_hosts",
+    "is_fake_ip",
+    "is_public_ip",
     "match_category_rule",
+    "match_shared_cdn",
     "match_tracker_rule",
     "normalize_domain_name",
     "normalize_hostname",
     "normalize_resource_type",
     "normalize_site_url",
+    "require_aware_utc",
     "sanitize_url",
     "select_exportable_hosts",
+    "utc_now",
+    "validate_bgp_prefix",
 ]

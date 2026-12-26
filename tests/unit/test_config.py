@@ -43,6 +43,7 @@ def test_default_config_values() -> None:
         "https://cloudflare-dns.com/dns-query",
         "https://dns.google/dns-query",
     ]
+    assert [endpoint.format for endpoint in config.dns.doh_endpoints] == ["json", "json"]
     assert config.asn.success_ttl_days == 30
     assert config.asn.error_ttl_hours == 1.0
     assert config.asn.timeout_s == 5.0
@@ -236,9 +237,47 @@ def test_dns_settings_validation() -> None:
     with pytest.raises(ValidationError):
         DohEndpoint(name="Bad Name", url="https://dns.example.com/dns-query")
 
+    assert DohEndpoint(name="json", url="https://dns.example.com/dns-query").format == "json"
+    assert (
+        DohEndpoint(name="wire", url="https://dns.example.com/dns-query", format="wire").format
+        == "wire"
+    )
+    with pytest.raises(ValidationError):
+        DohEndpoint.model_validate(
+            {
+                "name": "bad",
+                "url": "https://dns.example.com/dns-query",
+                "format": "grpc",
+            }
+        )
+
     for timeout in (0, 60.1):
         with pytest.raises(ValidationError):
             DnsSettings(timeout_s=timeout)
+
+
+def test_load_config_file_reads_doh_endpoint_format(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path,
+        (
+            "[dns]\n"
+            "system_fallback = false\n"
+            "[[dns.doh_endpoints]]\n"
+            'name = "wire"\n'
+            'url = "https://dns.example.com/dns-query"\n'
+            'format = "wire"\n'
+        ),
+    )
+
+    config = load_config_file(path)
+
+    assert config.dns.doh_endpoints == (
+        DohEndpoint(
+            name="wire",
+            url="https://dns.example.com/dns-query",
+            format="wire",
+        ),
+    )
 
 
 def test_asn_settings_validation() -> None:

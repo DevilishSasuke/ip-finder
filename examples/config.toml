@@ -18,13 +18,16 @@ max_scan_s = 90.0
 system_fallback = true
 timeout_s = 5.0
 
+# Optional response format per endpoint: "json" (default) or "wire" (RFC 8484).
 [[dns.doh_endpoints]]
 name = "cloudflare"
 url = "https://cloudflare-dns.com/dns-query"
+format = "json"
 
 [[dns.doh_endpoints]]
 name = "google"
 url = "https://dns.google/dns-query"
+format = "json"
 
 [asn]
 success_ttl_days = 30

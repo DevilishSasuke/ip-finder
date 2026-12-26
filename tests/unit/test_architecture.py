@@ -33,3 +33,50 @@ def test_import_boundaries_are_respected() -> None:
     ):
         assert expected in output
     assert "0 broken" in output
+
+
+def test_public_core_and_contracts_api_exports_resolve() -> None:
+    from ip_finder import contracts, core
+
+    for exported in (contracts.__all__, core.__all__):
+        assert len(exported) == len(set(exported))
+    for name in contracts.__all__:
+        assert hasattr(contracts, name)
+    for name in core.__all__:
+        assert hasattr(core, name)
+
+    expected_core = {
+        "DEFAULT_DOH_ENDPOINTS",
+        "DEFAULT_RIPESTAT_URL",
+        "AsnClient",
+        "AsnLookupError",
+        "AsnLookupResult",
+        "CachedAsnResolver",
+        "DnsLookupResult",
+        "DnsResolver",
+        "DohClient",
+        "DohEndpoint",
+        "DohEndpointLike",
+        "DohQueryError",
+        "DohResolver",
+        "EnrichmentCache",
+        "EnrichmentOptions",
+        "FallbackAsnClient",
+        "MemoryEnrichmentCache",
+        "ResolvedAddress",
+        "RipestatAsnClient",
+        "SystemLookup",
+        "TeamCymruAsnClient",
+        "asn_cache_key",
+        "canonical_ip",
+        "classify_ip_scope",
+        "enrich_scan_result",
+        "is_fake_ip",
+        "is_public_ip",
+        "match_shared_cdn",
+        "require_aware_utc",
+        "utc_now",
+        "validate_bgp_prefix",
+    }
+    assert expected_core <= set(core.__all__)
+    assert "AsnCacheEntry" in contracts.__all__
