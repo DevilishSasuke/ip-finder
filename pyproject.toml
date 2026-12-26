@@ -95,6 +95,7 @@ modules = [
 [[tool.importlinter.contracts]]
 name = "CLI must not import domain layers directly"
 type = "forbidden"
+allow_indirect_imports = true
 source_modules = ["ip_finder.cli"]
 forbidden_modules = [
     "ip_finder.core",

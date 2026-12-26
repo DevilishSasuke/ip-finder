@@ -1,0 +1,39 @@
+"""Service-layer exceptions with user-facing messages."""
+
+from __future__ import annotations
+
+
+class ServiceError(Exception):
+    """Base error for application service scenarios."""
+
+
+class DatabaseError(ServiceError):
+    """Raised when the SQLite database is unavailable or an operation fails."""
+
+
+class RulesetFailure(ServiceError):
+    """Raised when bundled or overlay rulesets cannot be loaded."""
+
+
+class LibraryError(ServiceError):
+    """Base error for library site operations."""
+
+
+class InvalidSiteError(LibraryError):
+    """Raised when a site URL or site key is invalid."""
+
+
+class SiteAlreadyExistsError(LibraryError):
+    """Raised when adding a site that is already in the library."""
+
+
+class SiteDoesNotExistError(LibraryError):
+    """Raised when a referenced site is missing from the library."""
+
+
+class ScanError(ServiceError):
+    """Raised when a browser capture or enrichment scan fails."""
+
+
+class RefreshError(ServiceError):
+    """Raised when a refresh request is malformed."""

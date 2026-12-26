@@ -1,10 +1,27 @@
-"""Command-line entry point for ip-finder."""
+"""Command-line interface for ip-finder."""
 
-from typing import Annotated
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated, NoReturn
 
 import typer
+from rich.console import Console
+from rich.table import Table
 
 from ip_finder import __version__
+from ip_finder.config import AppConfig, ConfigError, load_config
+from ip_finder.contracts import ExportDisposition, ScanMode, ScanResult
+from ip_finder.services.errors import ServiceError
+from ip_finder.services.library import (
+    LibraryService,
+    SiteSummary,
+    default_database_path,
+)
+from ip_finder.services.refresh import RefreshReport, RefreshService
+from ip_finder.services.scan import ScanService
 
 app = typer.Typer(
     name="ip-finder",
@@ -14,14 +31,46 @@ app = typer.Typer(
 )
 
 
+@dataclass(frozen=True, slots=True)
+class CliState:
+    config: AppConfig
+    db_path: Path
+    verbose: bool
+
+
 def _version_callback(value: bool) -> None:
     if value:
         typer.echo(f"ip-finder {__version__}")
         raise typer.Exit()
 
 
+def _fail(message: str, *, code: int = 1) -> NoReturn:
+    typer.echo(f"Error: {message}", err=True)
+    raise typer.Exit(code=code)
+
+
+def _state(context: typer.Context) -> CliState:
+    state = context.obj
+    if not isinstance(state, CliState):
+        _fail("CLI context is not initialized")
+    return state
+
+
 @app.callback()
 def root(
+    context: typer.Context,
+    config: Annotated[
+        Path | None,
+        typer.Option("--config", help="Path to a TOML configuration file."),
+    ] = None,
+    db: Annotated[
+        Path | None,
+        typer.Option("--db", help="Path to the SQLite library database."),
+    ] = None,
+    verbose: Annotated[
+        bool,
+        typer.Option("--verbose", "-v", help="Show additional scan details."),
+    ] = False,
     version: Annotated[
         bool,
         typer.Option(
@@ -33,6 +82,192 @@ def root(
     ] = False,
 ) -> None:
     """Collect domains, IPs and CIDRs for split-tunnel routing."""
+    del version
+    try:
+        loaded = load_config(config)
+    except ConfigError as exc:
+        _fail(str(exc))
+    context.obj = CliState(
+        config=loaded,
+        db_path=db if db is not None else default_database_path(),
+        verbose=verbose,
+    )
+
+
+def _public_ip_count(scan: ScanResult) -> int:
+    return len(
+        {
+            ip.address
+            for host in scan.hosts
+            if host.disposition is ExportDisposition.INCLUDED
+            for ip in host.ips
+            if ip.is_public
+        }
+    )
+
+
+def _included_host_count(scan: ScanResult) -> int:
+    return sum(1 for host in scan.hosts if host.disposition is ExportDisposition.INCLUDED)
+
+
+def _print_scan_summary(scan: ScanResult, *, label: str, verbose: bool) -> None:
+    typer.echo(f"{label} {scan.site_key} (scan {scan.scan_id})")
+    typer.echo(
+        "Hosts: "
+        f"{len(scan.hosts)} (included {_included_host_count(scan)}), "
+        f"public IPs: {_public_ip_count(scan)}, "
+        f"warnings: {len(scan.warnings)}"
+    )
+    if verbose:
+        typer.echo(f"Rulesets: {scan.ruleset_version}")
+    for warning in scan.warnings:
+        typer.echo(f"  warning [{warning.code.value}]: {warning.message}")
+
+
+@app.command("add")
+def add_command(
+    context: typer.Context,
+    url: Annotated[str, typer.Argument(help="Site URL to add.")],
+) -> None:
+    """Add a site URL to the library."""
+    state = _state(context)
+    try:
+        with LibraryService(state.db_path, config=state.config) as service:
+            entry = service.add_site(url)
+    except ServiceError as exc:
+        _fail(str(exc))
+    typer.echo(f"Added site {entry.site_key} ({entry.url})")
+
+
+@app.command("scan")
+def scan_command(
+    context: typer.Context,
+    site_key: Annotated[str, typer.Argument(help="Library site key to scan.")],
+    interactive: Annotated[
+        bool,
+        typer.Option("--interactive", help="Open a visible browser window."),
+    ] = False,
+    profile_dir: Annotated[
+        Path | None,
+        typer.Option("--profile-dir", help="Persistent Chromium profile directory."),
+    ] = None,
+) -> None:
+    """Capture, enrich and save a new scan for a library site."""
+    state = _state(context)
+    mode = ScanMode.INTERACTIVE if interactive else ScanMode.HEADLESS
+    try:
+        with ScanService(state.db_path, config=state.config) as service:
+            scan = asyncio.run(
+                service.scan_site(
+                    site_key,
+                    mode=mode,
+                    profile_dir=None if profile_dir is None else str(profile_dir),
+                )
+            )
+    except ServiceError as exc:
+        _fail(str(exc))
+    _print_scan_summary(scan, label="Scan completed:", verbose=state.verbose)
+
+
+@app.command("remove")
+def remove_command(
+    context: typer.Context,
+    site_key: Annotated[str, typer.Argument(help="Library site key to remove.")],
+) -> None:
+    """Remove a site and its current state from the library."""
+    state = _state(context)
+    try:
+        with LibraryService(state.db_path, config=state.config) as service:
+            canonical = service.remove_site(site_key)
+    except ServiceError as exc:
+        _fail(str(exc))
+    typer.echo(f"Removed site {canonical}")
+
+
+def _render_library(summaries: tuple[SiteSummary, ...]) -> None:
+    if not summaries:
+        typer.echo("No sites in library.")
+        return
+    table = Table(title="ip-finder library")
+    table.add_column("Site")
+    table.add_column("Status")
+    table.add_column("Scan")
+    table.add_column("Last scan")
+    table.add_column("Hosts", justify="right")
+    table.add_column("IPs", justify="right")
+    table.add_column("Warnings", justify="right")
+    table.add_column("URL")
+    for summary in summaries:
+        site = summary.site
+        scan_label = "-" if site.last_scan_id is None else site.last_scan_id[:8]
+        last_scan = (
+            "-" if site.last_scan_at is None else site.last_scan_at.isoformat(timespec="seconds")
+        )
+        table.add_row(
+            site.site_key,
+            site.status,
+            scan_label,
+            last_scan,
+            str(summary.included_host_count),
+            str(summary.public_ip_count),
+            str(summary.warning_count),
+            site.url,
+        )
+    Console(width=140).print(table)
+
+
+@app.command("list")
+def list_command(context: typer.Context) -> None:
+    """List library sites, scan statuses and effective record counts."""
+    state = _state(context)
+    try:
+        with LibraryService(state.db_path, config=state.config) as service:
+            summaries = service.list_sites()
+    except ServiceError as exc:
+        _fail(str(exc))
+    _render_library(summaries)
+
+
+def _render_refresh(report: RefreshReport, *, verbose: bool) -> None:
+    if not report.results:
+        typer.echo("No sites in library.")
+        return
+    for item in report.results:
+        if item.ok and item.scan is not None:
+            _print_scan_summary(item.scan, label="Refreshed", verbose=verbose)
+        else:
+            typer.echo(
+                f"Failed {item.site_key}: {item.error or 'scan failed'}",
+                err=True,
+            )
+    typer.echo(f"Refresh completed: {report.succeeded} succeeded, {report.failed} failed.")
+
+
+@app.command("refresh")
+def refresh_command(
+    context: typer.Context,
+    site_key: Annotated[
+        str | None,
+        typer.Argument(help="Library site key to refresh."),
+    ] = None,
+    all_sites: Annotated[
+        bool,
+        typer.Option("--all", help="Refresh every site in the library."),
+    ] = False,
+) -> None:
+    """Rescan a site or all library sites, replacing effective state."""
+    state = _state(context)
+    if (site_key is None) == (not all_sites):
+        _fail("Specify either a site key or --all.", code=2)
+    keys = () if site_key is None else (site_key,)
+    try:
+        with RefreshService(state.db_path, config=state.config) as service:
+            report = asyncio.run(service.refresh(keys, all_sites=all_sites))
+    except ServiceError as exc:
+        _fail(str(exc))
+    _render_refresh(report, verbose=state.verbose)
+    if report.failed:
+        raise typer.Exit(code=1)
 
 
 def main() -> None:

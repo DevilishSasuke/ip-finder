@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Hashable
+from collections.abc import Callable, Hashable, Iterator
+from contextlib import contextmanager
 from importlib import resources
 from pathlib import Path
 from typing import TypeVar
@@ -23,6 +24,7 @@ from ip_finder.contracts import (
     TrackerRules,
     TrackersOverlay,
 )
+from ip_finder.core import HostCollapser, TldextractPslResolver
 
 _BUILTIN_PACKAGE = "ip_finder.rulesets"
 _PSL_FILENAME = "public_suffix_list.dat"
@@ -231,3 +233,21 @@ def load_rulesets(overrides_dir: Path | None = None) -> RulesBundle:
         cdn=cdn,
         overlay_files=tuple(overlay_files),
     )
+
+
+@contextmanager
+def open_psl_resolver() -> Iterator[TldextractPslResolver]:
+    """Yield an offline PSL resolver backed by the bundled snapshot resource."""
+    snapshot = resources.files(_BUILTIN_PACKAGE).joinpath(_PSL_FILENAME)
+    try:
+        with resources.as_file(snapshot) as snapshot_path:
+            yield TldextractPslResolver.from_snapshot_uri(snapshot_path.as_uri())
+    except (OSError, ValueError) as exc:
+        raise RulesetError(f"Cannot open bundled PSL snapshot: {exc}") from exc
+
+
+@contextmanager
+def open_host_collapser(rules: RulesBundle) -> Iterator[HostCollapser]:
+    """Yield a host collapser bound to the bundled PSL snapshot and rules."""
+    with open_psl_resolver() as resolver:
+        yield HostCollapser(resolver, rules.collapse)

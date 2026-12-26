@@ -1,1 +1,1 @@
-"""Application services orchestrating the other layers."""
+"""Application services orchestrating storage, config and domain layers."""
