@@ -61,3 +61,11 @@ class ReportError(ServiceError):
 
 class ReportValidationError(ReportError):
     """Raised when report selection arguments are malformed."""
+
+
+class BenchmarkLoadError(ServiceError):
+    """Raised when a benchmark specification file is missing or invalid."""
+
+
+class BenchmarkOutputError(ServiceError):
+    """Raised when benchmark HTML or summary artifacts cannot be written."""

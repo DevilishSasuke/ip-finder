@@ -3,12 +3,14 @@
 CLI-утилита для сбора доменов, IP-адресов и CIDR-подсетей, необходимых для
 split-tunneling: через VPN должны идти только выбранные сайты.
 
-> Статус: Этапы 1–8 завершены; Этап 8 (отчёты) реализован и ожидает коммита:
-> Rich-дерево в терминале и автономный тёмный HTML-отчёт без внешних ресурсов,
-> сервис `ReportService` и команда `report`. `core/` и `contracts/` заморожены и
-> не менялись. Доступны `add`, `set-policy`, `scan`, `remove`, `list`, `refresh`,
-> `export`, `report`, `export-library`, `import-library`, `backup`, `restore`;
-> этапы 9–10 (бенчмарк, стабилизация и выпуск) не начаты.
+> Статус: Этапы 1–9 реализованы; Этап 9 (бенчмарк) ожидает коммита и отдельного
+> живого прогона по реальным сайтам. Добавлены `benchmarks.yaml`, загрузка и
+> валидация спецификации, единая сводка `BenchmarkSummary` для терминала, HTML и
+> `benchmark-summary.json`, сервис `BenchmarkService` и команда `benchmark`.
+> `core/` и `contracts/` заморожены и не менялись. Доступны `add`, `set-policy`,
+> `scan`, `remove`, `list`, `refresh`, `export`, `report`, `benchmark`,
+> `export-library`, `import-library`, `backup`, `restore`; этап 10
+> (стабилизация и выпуск) не начат.
 
 ## Требования
 
@@ -47,6 +49,7 @@ py -3.11 -m venv .venv
 .venv\Scripts\ip-finder.exe --db data\ip-finder.db backup backups\ip-finder.db
 .venv\Scripts\ip-finder.exe --db data\ip-finder.db restore backups\ip-finder.db --force
 .venv\Scripts\ip-finder.exe --db data\ip-finder.db remove example.com
+.venv\Scripts\ip-finder.exe benchmark benchmarks.yaml -o reports\benchmark.html
 ```
 
 `export` формирует правила для выбранных сайтов: по умолчанию `clash` в
@@ -67,6 +70,16 @@ py -3.11 -m venv .venv
 категории хостов, доказательства, IP/ASN/BGP/CIDR, бейджи Shared CDN, пассивные
 кандидаты с провенансом, предупреждения и отдельный блок трекеров/рекламы,
 которые по-прежнему исключаются из экспорта.
+
+`benchmark` читает `benchmarks.yaml` (или переданный путь), сканирует каждый
+сайт с изоляцией ошибок и печатает прогресс по сайтам с немедленным flush.
+Ошибки сети, DNS, ASN, невалидные IP и таймауты попадают в отчёт как
+`BenchmarkError` и не прерывают остальные сайты. По завершении атомарно
+записываются автономный тёмный HTML и соседний `benchmark-summary.json`; `-o`
+принимает файл HTML или каталог. Если хотя бы один сайт завершился ошибкой,
+команда возвращает код 1, но артефакты всё равно создаются. Живой `benchmark`
+требует Chromium и сеть/желательно включённый VPN; при необходимости доступны
+`--interactive` и `--profile-dir`.
 
 Живой `scan`/`refresh` требует установленный Chromium (`playwright install chromium`)
 и сеть; офлайн-тесты используют моки capture/enrichment и временную SQLite-БД.
@@ -118,18 +131,23 @@ py -3.11 -m venv .venv
   записью всех артефактов; версионированный JSON-экспорт/импорт списка сайтов;
   `backup`/`restore` SQLite через backup API с проверкой целостности и
   атомарной заменой; `ReportService` с выбором текущего или исторического скана
-  по сайту/scan id, построением отчётов и атомарной записью HTML; общая утилита
-  атомарной записи файлов (`services/atomic.py`).
+  по сайту/scan id, построением отчётов и атомарной записью HTML;
+  `BenchmarkService` с загрузкой/валидацией `benchmarks.yaml`, сканированием
+  сайтов с изоляцией ошибок, сопоставлением паттернов, проверкой IP и атомарной
+  записью HTML и `benchmark-summary.json`; общая утилита атомарной записи файлов
+  (`services/atomic.py`).
 - `ip_finder.reporters` — единая модель представления отчёта из контрактов
   `ScanResult` (категории, IP/CIDR/ASN, Shared CDN, пассивные кандидаты с
   провенансом, трекеры отдельным блоком, предупреждения), терминальное
   Rich-дерево и автономный тёмный HTML со встроенными CSS/JS, сворачиваемым
-  деревом и экранированием всех строк; без доступа к БД и сети.
+  деревом и экранированием всех строк; рендереры `BenchmarkSummary` в
+  терминальное дерево и автономный HTML; без доступа к БД и сети.
 - `ip_finder.cli` — команды `add`, `set-policy`, `scan`, `remove`, `list`,
-  `refresh`, `export`, `report`, `export-library`, `import-library`, `backup`,
-  `restore` на Typer/Rich с глобальными опциями `--config`, `--db`, `--verbose`,
-  понятными кодами возврата (валидационные ошибки экспорта/отчёта — код 2) и
-  выводом ошибок без traceback и секретов.
+  `refresh`, `export`, `report`, `benchmark`, `export-library`, `import-library`,
+  `backup`, `restore` на Typer/Rich с глобальными опциями `--config`, `--db`,
+  `--verbose`, понятными кодами возврата (валидационные ошибки
+  экспорта/отчёта/спецификации бенчмарка — код 2) и выводом ошибок без traceback
+  и секретов.
 
 ## Документация
 

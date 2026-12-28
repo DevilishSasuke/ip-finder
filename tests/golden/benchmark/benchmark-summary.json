@@ -1,0 +1,97 @@
+{
+  "schema_version": 2,
+  "generated_at": "2026-01-02T03:04:10Z",
+  "sites_total": 2,
+  "sites_completed": 1,
+  "sites_failed": 1,
+  "required_total": 2,
+  "required_found": 1,
+  "optional_total": 2,
+  "optional_found": 1,
+  "coverage_percent": 50.0,
+  "sites": [
+    {
+      "site_id": "example",
+      "name": "Example",
+      "url": "https://example.com/",
+      "status": "completed",
+      "coverage_percent": 100.0,
+      "required_total": 1,
+      "required_found": 1,
+      "optional_total": 2,
+      "optional_found": 1,
+      "observed_hosts": 2,
+      "resolved_ips": 3,
+      "public_ips": 2,
+      "shared_cdn_ips": 1,
+      "patterns": [
+        {
+          "pattern": "example.com",
+          "required": true,
+          "matched": true,
+          "matched_hosts": [
+            "cdn.example.com",
+            "www.example.com"
+          ]
+        },
+        {
+          "pattern": "*.example.com",
+          "required": false,
+          "matched": true,
+          "matched_hosts": [
+            "cdn.example.com"
+          ]
+        },
+        {
+          "pattern": "*.example.org",
+          "required": false,
+          "matched": false,
+          "matched_hosts": []
+        }
+      ],
+      "unexpected_hosts": [
+        "ads.example.net"
+      ],
+      "errors": [
+        {
+          "code": "asn_lookup_failed",
+          "message": "ASN lookup returned no data",
+          "host": "cdn.example.com",
+          "address": "93.184.216.35"
+        }
+      ]
+    },
+    {
+      "site_id": "broken",
+      "name": "Broken Site",
+      "url": "https://broken.example/",
+      "status": "failed",
+      "coverage_percent": 0.0,
+      "required_total": 1,
+      "required_found": 0,
+      "optional_total": 0,
+      "optional_found": 0,
+      "observed_hosts": 0,
+      "resolved_ips": 0,
+      "public_ips": 0,
+      "shared_cdn_ips": 0,
+      "patterns": [
+        {
+          "pattern": "broken.example",
+          "required": true,
+          "matched": false,
+          "matched_hosts": []
+        }
+      ],
+      "unexpected_hosts": [],
+      "errors": [
+        {
+          "code": "navigation_timeout",
+          "message": "Navigation timed out",
+          "host": null,
+          "address": null
+        }
+      ]
+    }
+  ]
+}

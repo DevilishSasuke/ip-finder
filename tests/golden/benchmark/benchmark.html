@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ip-finder benchmark</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0b1020;
+  --panel: #111827;
+  --panel-2: #0f172a;
+  --border: #253046;
+  --text: #e6edf3;
+  --muted: #9aa7bd;
+  --accent: #58a6ff;
+  --ok: #3fb950;
+  --warn: #d29922;
+  --bad: #f85149;
+  --cdn: #c084fc;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+code, .mono { font-family: Consolas, "Cascadia Mono", "Courier New", monospace; }
+code {
+  background: #1d2638;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 5px;
+  overflow-wrap: anywhere;
+}
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 22px;
+  background: #0d1426;
+  border-bottom: 1px solid var(--border);
+}
+.topbar h1 { margin: 0; font-size: 18px; }
+.meta { margin: 2px 0 0; color: var(--muted); }
+.actions { display: flex; gap: 8px; }
+button {
+  background: #1b2740;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  cursor: pointer;
+  font: inherit;
+}
+button:hover { border-color: var(--accent); }
+main { max-width: 1280px; margin: 0 auto; padding: 18px 22px 48px; }
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin: 0 0 14px;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.stat {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.stat .value { font-size: 20px; font-weight: 700; }
+.stat .label { color: var(--muted); font-size: 12px; text-transform: uppercase; }
+details.collapsible {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
+  margin: 8px 0;
+}
+details > summary {
+  cursor: pointer;
+  padding: 8px 10px;
+  font-weight: 600;
+  list-style-position: inside;
+}
+details > summary:hover { color: var(--accent); }
+details[open] > summary { border-bottom: 1px solid var(--border); }
+.details-body { padding: 10px 12px; }
+.badge {
+  display: inline-block;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 11px;
+  margin: 1px 3px 1px 0;
+  background: #182238;
+}
+.badge.ok { color: var(--ok); border-color: #1f5c2e; }
+.badge.warn { color: var(--warn); border-color: #6b4e17; }
+.badge.bad { color: var(--bad); border-color: #6b2520; }
+.badge.cdn { color: var(--cdn); border-color: #5b3a85; }
+.badge.muted { color: var(--muted); }
+.empty { color: var(--muted); font-style: italic; }
+ul.clean { list-style: none; padding-left: 0; margin: 0; }
+ul.clean li { margin: 4px 0; }
+.error-item {
+  border-left: 3px solid var(--bad);
+  padding: 6px 10px;
+  margin: 6px 0;
+  background: #171a24;
+}
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+th { color: var(--muted); font-size: 12px; text-transform: uppercase; }
+.subsection-title { margin: 10px 0 5px; font-size: 13px; color: var(--muted); }
+.muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<header class="topbar">
+<div><h1>ip-finder benchmark</h1><p class="meta">Generated: 2026-01-02T03:04:10+00:00</p></div>
+<div class="actions"><button type="button" id="expand-all">Expand all</button><button type="button" id="collapse-all">Collapse all</button></div>
+</header>
+<main>
+<div class="stats"><div class="stat"><div class="value">2</div><div class="label">Sites</div></div><div class="stat"><div class="value">1</div><div class="label">Completed</div></div><div class="stat"><div class="value">1</div><div class="label">Failed</div></div><div class="stat"><div class="value">1/2</div><div class="label">Required</div></div><div class="stat"><div class="value">1/2</div><div class="label">Optional</div></div><div class="stat"><div class="value">50.00%</div><div class="label">Coverage</div></div></div>
+<section class="card"><h2 class="subsection-title">Sites (2)</h2><details class="collapsible" open><summary><span class="mono">Example</span> <span class="muted">[example]</span> <span class="badge ok">completed</span> <span class="muted">coverage 100.00%</span></summary><div class="details-body"><div>URL: <code>https://example.com/</code></div><div class="stats"><div class="stat"><div class="value">1/1</div><div class="label">Required</div></div><div class="stat"><div class="value">1/2</div><div class="label">Optional</div></div><div class="stat"><div class="value">2</div><div class="label">Observed hosts</div></div><div class="stat"><div class="value">3</div><div class="label">Resolved IPs</div></div><div class="stat"><div class="value">2</div><div class="label">Public IPs</div></div><div class="stat"><div class="value">1</div><div class="label">Shared CDN IPs</div></div></div><h4 class="subsection-title">Patterns (3)</h4><table><thead><tr><th>Pattern</th><th>Kind</th><th>Result</th><th>Matched hosts</th></tr></thead><tbody><tr><td><code>example.com</code></td><td><span class="badge muted">required</span></td><td><span class="badge ok">matched</span></td><td>cdn.example.com, www.example.com</td></tr><tr><td><code>*.example.com</code></td><td><span class="badge muted">optional</span></td><td><span class="badge ok">matched</span></td><td>cdn.example.com</td></tr><tr><td><code>*.example.org</code></td><td><span class="badge muted">optional</span></td><td><span class="badge warn">unmatched</span></td><td><span class="empty">None</span></td></tr></tbody></table><h4 class="subsection-title">Unexpected hosts (1)</h4><ul class="clean"><li><code>ads.example.net</code></li></ul><h4 class="subsection-title">Errors (1)</h4><div class="error-item"><span class="badge bad">asn_lookup_failed</span> ASN lookup returned no data<span class="muted"> (host=cdn.example.com, address=93.184.216.35)</span></div></div></details><details class="collapsible" open><summary><span class="mono">Broken Site</span> <span class="muted">[broken]</span> <span class="badge bad">failed</span> <span class="muted">coverage 0.00%</span></summary><div class="details-body"><div>URL: <code>https://broken.example/</code></div><div class="stats"><div class="stat"><div class="value">0/1</div><div class="label">Required</div></div><div class="stat"><div class="value">0/0</div><div class="label">Optional</div></div><div class="stat"><div class="value">0</div><div class="label">Observed hosts</div></div><div class="stat"><div class="value">0</div><div class="label">Resolved IPs</div></div><div class="stat"><div class="value">0</div><div class="label">Public IPs</div></div><div class="stat"><div class="value">0</div><div class="label">Shared CDN IPs</div></div></div><h4 class="subsection-title">Patterns (1)</h4><table><thead><tr><th>Pattern</th><th>Kind</th><th>Result</th><th>Matched hosts</th></tr></thead><tbody><tr><td><code>broken.example</code></td><td><span class="badge muted">required</span></td><td><span class="badge warn">unmatched</span></td><td><span class="empty">None</span></td></tr></tbody></table><h4 class="subsection-title">Unexpected hosts (0)</h4><p class="empty">None</p><h4 class="subsection-title">Errors (1)</h4><div class="error-item"><span class="badge bad">navigation_timeout</span> Navigation timed out<span class="muted"></span></div></div></details></section>
+</main>
+<script>
+(function () {
+  function setAll(open) {
+    var nodes = document.querySelectorAll("details.collapsible");
+    for (var i = 0; i < nodes.length; i += 1) {
+      nodes[i].open = open;
+    }
+  }
+  var expand = document.getElementById("expand-all");
+  var collapse = document.getElementById("collapse-all");
+  if (expand) { expand.addEventListener("click", function () { setAll(true); }); }
+  if (collapse) { collapse.addEventListener("click", function () { setAll(false); }); }
+})();
+</script>
+</body>
+</html>

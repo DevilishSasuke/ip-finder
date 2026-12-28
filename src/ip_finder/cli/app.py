@@ -24,7 +24,10 @@ from ip_finder.contracts import (
     SitePolicy,
 )
 from ip_finder.services.backup import backup_database, restore_database
+from ip_finder.services.benchmark import BenchmarkService, load_benchmark_spec
 from ip_finder.services.errors import (
+    BenchmarkLoadError,
+    BenchmarkOutputError,
     ExportValidationError,
     ReportError,
     ReportValidationError,
@@ -538,6 +541,62 @@ def report_command(
     Console().print(result.terminal)
     if result.output_path is not None:
         typer.echo(f"Report written to {result.output_path}")
+
+
+def _print_benchmark_progress(message: str) -> None:
+    print(message, flush=True)
+
+
+@app.command("benchmark")
+def benchmark_command(
+    context: typer.Context,
+    benchmarks_yaml: Annotated[
+        Path,
+        typer.Argument(help="Path to a benchmarks.yaml specification file."),
+    ] = Path("benchmarks.yaml"),
+    output: Annotated[
+        Path,
+        typer.Option(
+            "--output",
+            "-o",
+            help="Path to the HTML report file or a directory for benchmark-report.html.",
+        ),
+    ] = Path("benchmark-report.html"),
+    interactive: Annotated[
+        bool,
+        typer.Option("--interactive", help="Open visible browser windows during scans."),
+    ] = False,
+    profile_dir: Annotated[
+        Path | None,
+        typer.Option("--profile-dir", help="Persistent Chromium profile directory."),
+    ] = None,
+) -> None:
+    """Scan benchmark sites and write HTML plus benchmark-summary.json."""
+    state = _state(context)
+    mode = ScanMode.INTERACTIVE if interactive else ScanMode.HEADLESS
+    try:
+        spec = load_benchmark_spec(benchmarks_yaml)
+        service = BenchmarkService(config=state.config)
+        result = asyncio.run(
+            service.benchmark(
+                spec,
+                output=output,
+                mode=mode,
+                profile_dir=None if profile_dir is None else str(profile_dir),
+                progress=_print_benchmark_progress,
+            )
+        )
+    except BenchmarkLoadError as exc:
+        _fail(str(exc), code=2)
+    except BenchmarkOutputError as exc:
+        _fail(str(exc))
+    except ServiceError as exc:
+        _fail(str(exc))
+    Console().print(result.terminal)
+    typer.echo(f"Benchmark HTML written to {result.html_path}")
+    typer.echo(f"Benchmark summary written to {result.summary_path}")
+    if result.summary.sites_failed:
+        raise typer.Exit(code=1)
 
 
 def main() -> None:
