@@ -248,3 +248,67 @@ def test_cli_database_unavailable_error_is_clean(tmp_path: Path) -> None:
     assert "Error:" in text
     assert "directory" in text
     assert "Traceback" not in text
+
+
+def test_cli_policy_list_filter_set_policy_and_portable_transfer(tmp_path: Path) -> None:
+    db_path = tmp_path / "policy-cli.db"
+    added_proxy = _invoke(db_path, "add", "https://example.com/")
+    assert added_proxy.exit_code == 0, _text(added_proxy)
+    assert "[proxy]" in _text(added_proxy)
+    added_direct = _invoke(db_path, "add", "--policy", "direct", "https://direct.example/")
+    assert added_direct.exit_code == 0, _text(added_direct)
+    assert "[direct]" in _text(added_direct)
+
+    listed = _invoke(db_path, "list")
+    assert listed.exit_code == 0, _text(listed)
+    listed_text = _text(listed)
+    assert "Policy" in listed_text
+    assert "direct.example" in listed_text
+    assert "proxy" in listed_text and "direct" in listed_text
+
+    only_direct = _invoke(db_path, "list", "--policy", "direct")
+    assert only_direct.exit_code == 0, _text(only_direct)
+    assert "direct.example" in _text(only_direct)
+    assert "example.com" not in _text(only_direct).replace("direct.example", "")
+
+    changed = _invoke(db_path, "set-policy", "www.example.com", "direct")
+    assert changed.exit_code == 0, _text(changed)
+    assert "Updated site example.com policy to direct" in _text(changed)
+    missing = _invoke(db_path, "set-policy", "missing.example", "proxy")
+    assert missing.exit_code == 1
+    assert "not found" in _text(missing).lower()
+    assert "Traceback" not in _text(missing)
+
+    export_path = tmp_path / "library.json"
+    exported = _invoke(db_path, "export-library", str(export_path))
+    assert exported.exit_code == 0, _text(exported)
+    assert "Exported 2 sites" in _text(exported)
+    assert export_path.is_file()
+
+    target_db = tmp_path / "target-cli.db"
+    imported = _invoke(target_db, "import-library", str(export_path))
+    assert imported.exit_code == 0, _text(imported)
+    assert "2 added, 0 already present, 0 policy mismatches" in _text(imported)
+    reimported = _invoke(target_db, "import-library", str(export_path))
+    assert reimported.exit_code == 0, _text(reimported)
+    assert "0 added, 2 already present, 0 policy mismatches" in _text(reimported)
+
+    backup_path = tmp_path / "backup.db"
+    backed_up = _invoke(db_path, "backup", str(backup_path))
+    assert backed_up.exit_code == 0, _text(backed_up)
+    assert backup_path.is_file()
+    no_force = _invoke(target_db, "restore", str(backup_path))
+    assert no_force.exit_code == 1
+    assert "--force" in _text(no_force)
+    restored = _invoke(target_db, "restore", str(backup_path), "--force")
+    assert restored.exit_code == 0, _text(restored)
+    restored_list = _invoke(target_db, "list")
+    assert restored_list.exit_code == 0, _text(restored_list)
+    assert "direct" in _text(restored_list) and "example.com" in _text(restored_list)
+
+    bad_file = tmp_path / "bad.json"
+    bad_file.write_text("{broken", encoding="utf-8")
+    bad_import = _invoke(db_path, "import-library", str(bad_file))
+    assert bad_import.exit_code == 1
+    assert "Invalid library file" in _text(bad_import)
+    assert "Traceback" not in _text(bad_import)

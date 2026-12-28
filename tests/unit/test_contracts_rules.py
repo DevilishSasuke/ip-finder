@@ -250,7 +250,7 @@ def test_rules_bundle_version_label() -> None:
         collapse=CollapseRules(version="k1"),
         cdn=CdnRules(version="d1"),
     )
-    assert bundle.schema_version == 1
+    assert bundle.schema_version == 2
     assert bundle.overlay_files == ()
     assert bundle.version_label == (
         "psl=2025-04-07_15-51-09_UTC;trackers=t1;categories=c1;collapse=k1;cdn=d1"

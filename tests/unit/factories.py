@@ -30,6 +30,7 @@ from ip_finder.contracts import (
     ScanMode,
     ScanResult,
     ScanWarning,
+    SitePolicy,
 )
 
 FIXED_START = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
@@ -185,6 +186,7 @@ def make_rule_item(
     origins: tuple[str, ...] = ("example.com",),
     cdn_provider: str | None = None,
     passive_only: bool = False,
+    action: SitePolicy | None = None,
 ) -> RuleItem:
     return RuleItem(
         kind=kind,
@@ -195,6 +197,7 @@ def make_rule_item(
         is_shared_cdn=cdn_provider is not None,
         cdn_provider=cdn_provider,
         passive_only=passive_only,
+        action=action,
     )
 
 

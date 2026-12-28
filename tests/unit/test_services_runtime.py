@@ -13,6 +13,7 @@ from ip_finder.contracts import (
     RulesBundle,
     ScanWarning,
     ScanWarningCode,
+    SitePolicy,
 )
 from ip_finder.core import HostCollapser
 from ip_finder.services.atomic import (
@@ -91,9 +92,22 @@ def test_library_service_add_normalizes_url_collapses_key_and_removes(
         entry = service.add_site("HTTPS://WWW.Example.COM:443/App?token=secret#frag")
         assert entry.site_key == "example.com"
         assert entry.url == "https://www.example.com/App"
+        assert entry.policy is SitePolicy.PROXY
         assert "secret" not in entry.url
         assert "frag" not in entry.url
         assert entry.status == "pending"
+        direct = service.add_site("https://direct.example/", policy=SitePolicy.DIRECT)
+        assert direct.policy is SitePolicy.DIRECT
+        assert [item.site.site_key for item in service.list_sites(policy=SitePolicy.DIRECT)] == [
+            "direct.example"
+        ]
+        updated = service.set_policy("www.example.com", SitePolicy.DIRECT)
+        assert updated.policy is SitePolicy.DIRECT
+        restored = service.set_policy("example.com", SitePolicy.PROXY)
+        assert restored.policy is SitePolicy.PROXY
+        with pytest.raises(SiteDoesNotExistError):
+            service.set_policy("missing.example", SitePolicy.PROXY)
+        service.remove_site("direct.example")
 
         with pytest.raises(SiteAlreadyExistsError):
             service.add_site("https://example.com/other")

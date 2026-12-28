@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from platformdirs import user_data_path
 
 from ip_finder.config import AppConfig
-from ip_finder.contracts import ExportDisposition, RulesBundle, ScanResult
+from ip_finder.contracts import ExportDisposition, RulesBundle, ScanResult, SitePolicy
 from ip_finder.core import (
     HostCollapser,
     NormalizationError,
@@ -33,6 +33,7 @@ from ip_finder.storage import (
     DuplicateSiteError,
     ScanRepository,
     SiteEntry,
+    SiteNotFoundError,
     SiteRepository,
     StorageError,
 )
@@ -169,7 +170,7 @@ class LibraryService:
             self._database = open_database(self._db_path)
         return self._database
 
-    def add_site(self, url: str) -> SiteEntry:
+    def add_site(self, url: str, *, policy: SitePolicy = SitePolicy.PROXY) -> SiteEntry:
         with collapser_context(
             collapser=self._collapser,
             config=self._config,
@@ -178,9 +179,29 @@ class LibraryService:
             site_key, normalized_url = normalize_site_target(url, collapser)
         database = self._db()
         try:
-            return SiteRepository(database).add(site_key, normalized_url, now=self._now())
+            return SiteRepository(database).add(
+                site_key,
+                normalized_url,
+                policy=policy,
+                now=self._now(),
+            )
         except DuplicateSiteError as exc:
             raise SiteAlreadyExistsError(f"Site already exists: {site_key}") from exc
+        except StorageError as exc:
+            raise DatabaseError(str(exc)) from exc
+
+    def set_policy(self, site_key: str, policy: SitePolicy) -> SiteEntry:
+        with collapser_context(
+            collapser=self._collapser,
+            config=self._config,
+            rules=self._rules,
+        ) as collapser:
+            canonical = normalize_site_key(site_key, collapser)
+        database = self._db()
+        try:
+            return SiteRepository(database).set_policy(canonical, policy, now=self._now())
+        except SiteNotFoundError as exc:
+            raise SiteDoesNotExistError(f"Site not found: {canonical}") from exc
         except StorageError as exc:
             raise DatabaseError(str(exc)) from exc
 
@@ -200,10 +221,10 @@ class LibraryService:
             raise SiteDoesNotExistError(f"Site not found: {canonical}")
         return canonical
 
-    def list_sites(self) -> tuple[SiteSummary, ...]:
+    def list_sites(self, *, policy: SitePolicy | None = None) -> tuple[SiteSummary, ...]:
         database = self._db()
         try:
-            sites = SiteRepository(database).list_sites()
+            sites = SiteRepository(database).list_sites(policy=policy)
             scans = ScanRepository(database)
             summaries: list[SiteSummary] = []
             for site in sites:

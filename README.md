@@ -3,9 +3,11 @@
 CLI-утилита для сбора доменов, IP-адресов и CIDR-подсетей, необходимых для
 split-tunneling: через VPN должны идти только выбранные сайты.
 
-> Статус: Этап 6 — хранилище, сервисы, базовый CLI завершён (офлайн-проверки
-> зелёные, коммит ожидает подтверждения). `core/` и `contracts/` заморожены;
-> доступны команды `add`, `scan`, `remove`, `list`, `refresh`.
+> Статус: Этап 6 завершён; Этап 7, части 1–3 (политики, SQLite v2, перенос
+> списка сайтов, backup/restore) реализованы и ожидают коммита. `core/`
+> заморожен, `contracts/` обновлён до v2 и снова заморожен. Доступны `add`,
+> `set-policy`, `scan`, `remove`, `list`, `refresh`, `export-library`,
+> `import-library`, `backup`, `restore`; экспортёры правил ещё не реализованы.
 
 ## Требования
 
@@ -29,11 +31,21 @@ py -3.11 -m venv .venv
 
 ```powershell
 .venv\Scripts\ip-finder.exe --db data\ip-finder.db add https://example.com/
+.venv\Scripts\ip-finder.exe --db data\ip-finder.db add --policy direct https://direct.example/
+.venv\Scripts\ip-finder.exe --db data\ip-finder.db list --policy direct
+.venv\Scripts\ip-finder.exe --db data\ip-finder.db set-policy example.com direct
 .venv\Scripts\ip-finder.exe --db data\ip-finder.db scan example.com
-.venv\Scripts\ip-finder.exe --db data\ip-finder.db list
 .venv\Scripts\ip-finder.exe --db data\ip-finder.db refresh --all
+.venv\Scripts\ip-finder.exe --db data\ip-finder.db export-library library.json
+.venv\Scripts\ip-finder.exe --db data\ip-finder.db import-library library.json
+.venv\Scripts\ip-finder.exe --db data\ip-finder.db backup backups\ip-finder.db
+.venv\Scripts\ip-finder.exe --db data\ip-finder.db restore backups\ip-finder.db --force
 .venv\Scripts\ip-finder.exe --db data\ip-finder.db remove example.com
 ```
+
+`export-library`/`import-library` переносят только список сайтов (URL и
+политику), без истории сканов. Для полного переноса используйте `backup` и
+`restore`; восстановление поверх существующей БД требует `--force`.
 
 Живой `scan`/`refresh` требует установленный Chromium (`playwright install chromium`)
 и сеть; офлайн-тесты используют моки capture/enrichment и временную SQLite-БД.
@@ -64,15 +76,20 @@ py -3.11 -m venv .venv
   источники CSP (включая Report-Only), SAN сертификата и CNAME-кандидаты,
   агрегация `Evidence` с `seen_count`, типизированные предупреждения и сборка
   `ScanResult`.
-- `ip_finder.storage` — SQLite (WAL, `foreign_keys`, транзакционные миграции v1):
-  библиотека сайтов, неизменяемая история сканов, текущее эффективное состояние,
-  метаданные экспорта и diff-курсоры, SQLite-адаптер TTL-кэша ASN/BGP с очисткой
-  устаревших записей; канонические JSON-документы контрактов с `schema_version`.
-- `ip_finder.services` — сценарии библиотеки (`add`/`remove`/`list`), скана
-  (`scan` с загрузкой rulesets, локальным PSL-экстрактором и вызовом
-  capture/enrichment) и `refresh` с атомарностью по сайту и изоляцией ошибок;
-  общая утилита атомарной записи файлов (`services/atomic.py`).
-- `ip_finder.cli` — команды `add`, `scan`, `remove`, `list`, `refresh` на
+- `ip_finder.storage` — SQLite (WAL, `foreign_keys`, транзакционные миграции v2):
+  библиотека сайтов с политикой `proxy`/`direct`, неизменяемая история сканов,
+  текущее эффективное состояние, метаданные экспорта, снимки эффективных правил
+  и diff-курсоры по `(экспортёр, политика, сайты)`, SQLite-адаптер TTL-кэша
+  ASN/BGP с очисткой устаревших записей; канонические JSON-документы контрактов
+  с `schema_version=2` и чтением v1.
+- `ip_finder.services` — сценарии библиотеки (`add`/`set-policy`/`remove`/`list`),
+  скана (`scan` с загрузкой rulesets, локальным PSL-экстрактором и вызовом
+  capture/enrichment), `refresh` с атомарностью по сайту и изоляцией ошибок;
+  версионированный JSON-экспорт/импорт списка сайтов; `backup`/`restore` SQLite
+  через backup API с проверкой целостности и атомарной заменой; общая утилита
+  атомарной записи файлов (`services/atomic.py`).
+- `ip_finder.cli` — команды `add`, `set-policy`, `scan`, `remove`, `list`,
+  `refresh`, `export-library`, `import-library`, `backup`, `restore` на
   Typer/Rich с глобальными опциями `--config`, `--db`, `--verbose`, понятными
   кодами возврата и выводом ошибок без traceback и секретов.
 

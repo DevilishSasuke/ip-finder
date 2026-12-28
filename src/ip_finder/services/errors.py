@@ -31,6 +31,14 @@ class SiteDoesNotExistError(LibraryError):
     """Raised when a referenced site is missing from the library."""
 
 
+class LibraryTransferError(LibraryError):
+    """Raised when a portable library export or import cannot be completed."""
+
+
+class BackupError(ServiceError):
+    """Raised when a SQLite backup or restore cannot be completed safely."""
+
+
 class ScanError(ServiceError):
     """Raised when a browser capture or enrichment scan fails."""
 

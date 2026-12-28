@@ -10,6 +10,8 @@ from uuid import UUID
 
 from ip_finder.contracts import (
     ExportManifest,
+    RuleItem,
+    SitePolicy,
     validate_domain_name,
     validate_rule_id,
 )
@@ -50,6 +52,13 @@ def _normalize_exporter(exporter: str) -> str:
         raise StorageError(f"Invalid exporter id: {exc}") from exc
 
 
+def _normalize_policy(policy: SitePolicy | str) -> SitePolicy:
+    try:
+        return SitePolicy(policy)
+    except ValueError as exc:
+        raise StorageError(f"Invalid export policy: {policy!r}") from exc
+
+
 class ExportRepository:
     """Stores successful export metadata and diff cursor pointers."""
 
@@ -64,13 +73,14 @@ class ExportRepository:
                 connection.execute(
                     """
                     INSERT INTO export_manifests (
-                        export_id, exporter, mode, sites_json,
+                        export_id, exporter, policy, mode, sites_json,
                         exported_at, schema_version, payload_json
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         str(manifest.export_id),
                         manifest.exporter,
+                        manifest.policy.value,
                         manifest.mode.value,
                         sites_json,
                         format_utc(manifest.exported_at),
@@ -116,9 +126,68 @@ class ExportRepository:
             raise StorageError(f"Cannot list export manifests: {exc}") from exc
         return tuple(parse_model(ExportManifest, str(row[0])) for row in rows)
 
-    def get_cursor(self, exporter: str, sites: Iterable[str]) -> UUID | None:
-        """Return the last export id for (exporter, sorted sites), if any."""
+    def save_rule_snapshot(
+        self,
+        export_id: UUID | str,
+        items: Iterable[RuleItem],
+    ) -> None:
+        """Persist the effective rule set of one successful policy export."""
+        manifest = self.get_manifest(export_id)
+        if manifest is None:
+            raise StorageError(f"Export manifest not found: {export_id}")
+        rows: list[tuple[str, str, str]] = []
+        seen: set[str] = set()
+        for item in items:
+            if item.key in seen:
+                raise StorageError(f"Duplicate rule key in export snapshot: {item.key}")
+            seen.add(item.key)
+            rows.append((str(manifest.export_id), item.key, canonical_json(item)))
+        try:
+            with self._database.transaction() as connection:
+                connection.execute(
+                    "DELETE FROM export_rule_snapshots WHERE export_id = ?",
+                    (str(manifest.export_id),),
+                )
+                connection.executemany(
+                    """
+                    INSERT INTO export_rule_snapshots (export_id, rule_key, item_json)
+                    VALUES (?, ?, ?)
+                    """,
+                    rows,
+                )
+        except sqlite3.Error as exc:
+            raise StorageError(f"Cannot save export rule snapshot: {exc}") from exc
+
+    def get_rule_snapshot(self, export_id: UUID | str) -> tuple[RuleItem, ...]:
+        """Return the effective rules saved for an export in canonical key order."""
+        try:
+            rows = (
+                self._database.connection()
+                .execute(
+                    """
+                    SELECT item_json
+                    FROM export_rule_snapshots
+                    WHERE export_id = ?
+                    ORDER BY rule_key
+                    """,
+                    (str(export_id),),
+                )
+                .fetchall()
+            )
+        except sqlite3.Error as exc:
+            raise StorageError(f"Cannot read export rule snapshot: {exc}") from exc
+        return tuple(parse_model(RuleItem, str(row[0])) for row in rows)
+
+    def get_cursor(
+        self,
+        exporter: str,
+        sites: Iterable[str],
+        *,
+        policy: SitePolicy = SitePolicy.PROXY,
+    ) -> UUID | None:
+        """Return the last export id for (exporter, concrete policy, sorted sites)."""
         exporter_id = _normalize_exporter(exporter)
+        policy_value = _normalize_policy(policy).value
         _, sites_json = _sites_key(sites)
         try:
             row = (
@@ -127,9 +196,9 @@ class ExportRepository:
                     """
                     SELECT export_id
                     FROM diff_cursors
-                    WHERE exporter = ? AND sites_key = ?
+                    WHERE exporter = ? AND policy = ? AND sites_key = ?
                     """,
-                    (exporter_id, sites_json),
+                    (exporter_id, policy_value, sites_json),
                 )
                 .fetchone()
             )
@@ -143,31 +212,38 @@ class ExportRepository:
         sites: Iterable[str],
         export_id: UUID | str,
         *,
+        policy: SitePolicy = SitePolicy.PROXY,
         updated_at: datetime | None = None,
     ) -> None:
-        """Point a cursor at an existing manifest for the same exporter and sites."""
+        """Point a cursor at a manifest for the same exporter, policy and sites."""
         exporter_id = _normalize_exporter(exporter)
+        policy_value = _normalize_policy(policy)
         normalized, sites_json = _sites_key(sites)
         manifest = self.get_manifest(export_id)
         if manifest is None:
             raise StorageError(f"Export manifest not found: {export_id}")
-        if manifest.exporter != exporter_id or manifest.sites != normalized:
-            raise StorageError("Diff cursor must match the manifest exporter and sites")
+        if (
+            manifest.exporter != exporter_id
+            or manifest.policy != policy_value
+            or manifest.sites != normalized
+        ):
+            raise StorageError("Diff cursor must match the manifest exporter, policy and sites")
         stamp = _now_utc() if updated_at is None else updated_at
         try:
             with self._database.transaction() as connection:
                 connection.execute(
                     """
                     INSERT INTO diff_cursors (
-                        exporter, sites_key, sites_json, export_id, updated_at
-                    ) VALUES (?, ?, ?, ?, ?)
-                    ON CONFLICT (exporter, sites_key) DO UPDATE SET
+                        exporter, policy, sites_key, sites_json, export_id, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (exporter, policy, sites_key) DO UPDATE SET
                         sites_json = excluded.sites_json,
                         export_id = excluded.export_id,
                         updated_at = excluded.updated_at
                     """,
                     (
                         exporter_id,
+                        policy_value.value,
                         sites_json,
                         sites_json,
                         str(export_id),

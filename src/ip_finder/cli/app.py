@@ -13,12 +13,19 @@ from rich.table import Table
 
 from ip_finder import __version__
 from ip_finder.config import AppConfig, ConfigError, load_config
-from ip_finder.contracts import ExportDisposition, ScanMode, ScanResult
+from ip_finder.contracts import ExportDisposition, ScanMode, ScanResult, SitePolicy
+from ip_finder.services.backup import backup_database, restore_database
 from ip_finder.services.errors import ServiceError
 from ip_finder.services.library import (
     LibraryService,
     SiteSummary,
     default_database_path,
+)
+from ip_finder.services.portability import (
+    export_library as export_library_file,
+)
+from ip_finder.services.portability import (
+    import_library as import_library_file,
 )
 from ip_finder.services.refresh import RefreshReport, RefreshService
 from ip_finder.services.scan import ScanService
@@ -128,15 +135,38 @@ def _print_scan_summary(scan: ScanResult, *, label: str, verbose: bool) -> None:
 def add_command(
     context: typer.Context,
     url: Annotated[str, typer.Argument(help="Site URL to add.")],
+    policy: Annotated[
+        SitePolicy,
+        typer.Option("--policy", help="Split-tunnel routing policy for the site."),
+    ] = SitePolicy.PROXY,
 ) -> None:
     """Add a site URL to the library."""
     state = _state(context)
     try:
         with LibraryService(state.db_path, config=state.config) as service:
-            entry = service.add_site(url)
+            entry = service.add_site(url, policy=policy)
     except ServiceError as exc:
         _fail(str(exc))
-    typer.echo(f"Added site {entry.site_key} ({entry.url})")
+    typer.echo(f"Added site {entry.site_key} ({entry.url}) [{entry.policy.value}]")
+
+
+@app.command("set-policy")
+def set_policy_command(
+    context: typer.Context,
+    site_key: Annotated[str, typer.Argument(help="Library site key to update.")],
+    policy: Annotated[
+        SitePolicy,
+        typer.Argument(help="New split-tunnel routing policy."),
+    ],
+) -> None:
+    """Change the routing policy of an existing library site."""
+    state = _state(context)
+    try:
+        with LibraryService(state.db_path, config=state.config) as service:
+            entry = service.set_policy(site_key, policy)
+    except ServiceError as exc:
+        _fail(str(exc))
+    typer.echo(f"Updated site {entry.site_key} policy to {entry.policy.value}")
 
 
 @app.command("scan")
@@ -190,6 +220,7 @@ def _render_library(summaries: tuple[SiteSummary, ...]) -> None:
         return
     table = Table(title="ip-finder library")
     table.add_column("Site")
+    table.add_column("Policy")
     table.add_column("Status")
     table.add_column("Scan")
     table.add_column("Last scan")
@@ -205,6 +236,7 @@ def _render_library(summaries: tuple[SiteSummary, ...]) -> None:
         )
         table.add_row(
             site.site_key,
+            site.policy.value,
             site.status,
             scan_label,
             last_scan,
@@ -217,15 +249,102 @@ def _render_library(summaries: tuple[SiteSummary, ...]) -> None:
 
 
 @app.command("list")
-def list_command(context: typer.Context) -> None:
+def list_command(
+    context: typer.Context,
+    policy: Annotated[
+        SitePolicy | None,
+        typer.Option("--policy", help="Show only sites with this routing policy."),
+    ] = None,
+) -> None:
     """List library sites, scan statuses and effective record counts."""
     state = _state(context)
     try:
         with LibraryService(state.db_path, config=state.config) as service:
-            summaries = service.list_sites()
+            summaries = service.list_sites(policy=policy)
     except ServiceError as exc:
         _fail(str(exc))
     _render_library(summaries)
+
+
+@app.command("export-library")
+def export_library_command(
+    context: typer.Context,
+    output: Annotated[Path, typer.Argument(help="Destination JSON file.")],
+) -> None:
+    """Export library sites (URL and policy) to a versioned JSON file."""
+    state = _state(context)
+    try:
+        path = export_library_file(
+            state.db_path,
+            output,
+            config=state.config,
+        )
+        with LibraryService(state.db_path, config=state.config) as service:
+            count = len(service.list_sites())
+    except ServiceError as exc:
+        _fail(str(exc))
+    typer.echo(f"Exported {count} sites to {path}")
+
+
+@app.command("import-library")
+def import_library_command(
+    context: typer.Context,
+    source: Annotated[Path, typer.Argument(help="JSON file produced by export-library.")],
+) -> None:
+    """Import library sites without overwriting existing site policies."""
+    state = _state(context)
+    try:
+        report = import_library_file(
+            state.db_path,
+            source,
+            config=state.config,
+        )
+    except ServiceError as exc:
+        _fail(str(exc))
+    typer.echo(
+        "Import completed: "
+        f"{len(report.added)} added, "
+        f"{len(report.already_present)} already present, "
+        f"{len(report.policy_mismatches)} policy mismatches."
+    )
+    for mismatch in report.policy_mismatches:
+        typer.echo(
+            f"  policy mismatch {mismatch.site_key}: "
+            f"kept {mismatch.existing.value}, incoming {mismatch.incoming.value}",
+            err=True,
+        )
+
+
+@app.command("backup")
+def backup_command(
+    context: typer.Context,
+    destination: Annotated[Path, typer.Argument(help="Destination SQLite backup file.")],
+) -> None:
+    """Create a consistent SQLite backup via the backup API."""
+    state = _state(context)
+    try:
+        path = backup_database(state.db_path, destination)
+    except ServiceError as exc:
+        _fail(str(exc))
+    typer.echo(f"Backup written to {path}")
+
+
+@app.command("restore")
+def restore_command(
+    context: typer.Context,
+    source: Annotated[Path, typer.Argument(help="SQLite backup file to restore.")],
+    force: Annotated[
+        bool,
+        typer.Option("--force", help="Replace an existing target database."),
+    ] = False,
+) -> None:
+    """Validate and atomically restore a SQLite backup into the configured database."""
+    state = _state(context)
+    try:
+        path = restore_database(source, state.db_path, force=force)
+    except ServiceError as exc:
+        _fail(str(exc))
+    typer.echo(f"Restored database to {path}")
 
 
 def _render_refresh(report: RefreshReport, *, verbose: bool) -> None:

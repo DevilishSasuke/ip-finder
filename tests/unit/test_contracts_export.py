@@ -11,14 +11,20 @@ from ip_finder.contracts import (
     DiffResult,
     ExportArtifact,
     ExportBundle,
+    ExportLayout,
     ExportManifest,
     ExportMode,
     ExportOptions,
+    ExportPolicy,
     ExportWarning,
     ExportWarningCode,
     HostCategory,
+    LibraryExport,
+    LibrarySiteRecord,
+    OverlapStrategy,
     RuleItem,
     RuleKind,
+    SitePolicy,
     WarningSeverity,
 )
 from tests.unit.factories import (
@@ -350,8 +356,8 @@ def test_export_manifest_validates_and_round_trips() -> None:
     )
 
     assert manifest.sites == ("a.example.com", "b.example.com")
-    assert manifest.schema_version == 1
-    assert manifest.cursor_key == ("clash", ("a.example.com", "b.example.com"))
+    assert manifest.schema_version == 2
+    assert manifest.cursor_key == ("clash", "proxy", ("a.example.com", "b.example.com"))
     other_options = manifest.model_copy(update={"options": ExportOptions()})
     assert other_options.cursor_key == manifest.cursor_key
     restored = ExportManifest.model_validate_json(manifest.model_dump_json())
@@ -378,8 +384,119 @@ def test_export_manifest_rejects_bad_artifact_metadata() -> None:
     with pytest.raises(ValidationError, match="unsafe on Windows"):
         ExportManifest.model_validate({**base, "removed_artifact": "removed?.txt"})
     with pytest.raises(ValidationError):
-        ExportManifest.model_validate({**base, "schema_version": 2})
+        ExportManifest.model_validate({**base, "schema_version": 3})
     with pytest.raises(ValidationError, match="exporter"):
         ExportManifest.model_validate({**base, "exporter": "Bad Exporter"})
     with pytest.raises(ValidationError):
         ExportManifest.model_validate({**base, "item_count": -1})
+
+
+def test_export_policy_options_defaults_and_layout_validation() -> None:
+    defaults = ExportOptions()
+    assert defaults.policy is ExportPolicy.PROXY
+    assert defaults.layout is ExportLayout.SPLIT
+    assert defaults.overlap is OverlapStrategy.WARN
+
+    with pytest.raises(ValidationError, match="combined layout requires policy=all"):
+        ExportOptions(policy=ExportPolicy.PROXY, layout=ExportLayout.COMBINED)
+
+    combined = ExportOptions(policy=ExportPolicy.ALL, layout=ExportLayout.COMBINED)
+    assert combined.policy is ExportPolicy.ALL
+    assert combined.layout is ExportLayout.COMBINED
+
+
+def test_combined_bundle_requires_actions_and_concrete_policy_actions_match() -> None:
+    combined_options = ExportOptions(policy=ExportPolicy.ALL, layout=ExportLayout.COMBINED)
+    proxy_item = make_rule_item(action=SitePolicy.PROXY)
+    with pytest.raises(ValidationError, match="requires an action on every rule"):
+        make_bundle(options=combined_options, items=(make_rule_item(),))
+    bundle = make_bundle(options=combined_options, items=(proxy_item,))
+    assert bundle.items[0].action is SitePolicy.PROXY
+
+    with pytest.raises(ValidationError, match="rule action must match export policy"):
+        make_bundle(
+            options=ExportOptions(policy=ExportPolicy.PROXY),
+            items=(make_rule_item(action=SitePolicy.DIRECT),),
+        )
+    concrete = make_bundle(
+        options=ExportOptions(policy=ExportPolicy.DIRECT),
+        items=(make_rule_item(action=SitePolicy.DIRECT),),
+    )
+    assert concrete.items[0].action is SitePolicy.DIRECT
+
+
+def test_manifest_policy_is_part_of_cursor_key() -> None:
+    base = {
+        "export_id": EXPORT_ID,
+        "mode": ExportMode.ALL,
+        "exporter": "clash",
+        "policy": SitePolicy.DIRECT,
+        "sites": ("example.com",),
+        "options": ExportOptions(policy=ExportPolicy.DIRECT),
+        "exported_at": FIXED_GENERATED,
+        "artifacts": ("rules.yaml",),
+        "item_count": 1,
+        "removed_count": 0,
+    }
+    manifest = ExportManifest.model_validate(base)
+    assert manifest.cursor_key == ("clash", "direct", ("example.com",))
+    with pytest.raises(ValidationError, match="manifest options policy"):
+        ExportManifest.model_validate({**base, "options": ExportOptions(policy=ExportPolicy.PROXY)})
+
+
+def test_v1_export_manifests_and_rule_items_remain_readable() -> None:
+    manifest = ExportManifest.model_validate(
+        {
+            "schema_version": 1,
+            "export_id": str(EXPORT_ID),
+            "mode": "all",
+            "exporter": "clash",
+            "sites": ["example.com"],
+            "options": {
+                "include_passive": False,
+                "include_bgp_prefixes": False,
+                "force_shared_cdn": False,
+            },
+            "exported_at": "2026-01-02T03:04:11Z",
+            "artifacts": ["rules.yaml"],
+            "item_count": 1,
+            "removed_count": 0,
+        }
+    )
+    assert manifest.schema_version == 1
+    assert manifest.policy is SitePolicy.PROXY
+    assert manifest.options.policy is ExportPolicy.PROXY
+    assert manifest.cursor_key == ("clash", "proxy", ("example.com",))
+
+    item = RuleItem.model_validate(
+        {
+            "kind": "domain_suffix",
+            "value": "example.com",
+            "sites": ["example.com"],
+            "category": "core",
+            "origins": ["example.com"],
+        }
+    )
+    assert item.action is None
+
+
+def test_library_export_contract_validates_urls_policies_and_duplicates() -> None:
+    document = LibraryExport(
+        sites=(
+            LibrarySiteRecord(url="https://example.com/App", policy=SitePolicy.PROXY),
+            LibrarySiteRecord(url="https://direct.example/", policy=SitePolicy.DIRECT),
+        )
+    )
+    assert document.schema_version == 2
+    assert document.sites[1].policy is SitePolicy.DIRECT
+    with pytest.raises(ValidationError, match="duplicate URLs"):
+        LibraryExport(
+            sites=(
+                LibrarySiteRecord(url="https://example.com/"),
+                LibrarySiteRecord(url="https://example.com/"),
+            )
+        )
+    with pytest.raises(ValidationError):
+        LibrarySiteRecord(url="https://example.com/?token=secret")
+    with pytest.raises(ValidationError):
+        LibrarySiteRecord.model_validate({"url": "https://example.com/", "policy": "automatic"})

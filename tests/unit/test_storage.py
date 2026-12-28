@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -9,12 +10,17 @@ import pytest
 import ip_finder.storage.database as database_module
 from ip_finder.contracts import (
     ExportDisposition,
+    ExportLayout,
     ExportManifest,
     ExportMode,
     ExportOptions,
+    ExportPolicy,
     HostCategory,
+    OverlapStrategy,
+    RuleKind,
     ScanWarning,
     ScanWarningCode,
+    SitePolicy,
 )
 from ip_finder.storage import (
     MIGRATIONS,
@@ -36,6 +42,7 @@ from tests.unit.factories import (
     FIXED_START,
     make_host_record,
     make_ip_record,
+    make_rule_item,
     make_scan_result,
 )
 
@@ -45,6 +52,7 @@ EXPECTED_TABLES = {
     "scan_history",
     "current_state",
     "export_manifests",
+    "export_rule_snapshots",
     "diff_cursors",
     "enrichment_cache",
 }
@@ -66,9 +74,9 @@ def test_migrate_creates_schema_in_wal_mode_and_is_idempotent(tmp_path: Path) ->
         )
         tables = {str(row[0]) for row in rows}
         assert tables >= EXPECTED_TABLES
-        assert database.applied_versions() == (1,)
+        assert database.applied_versions() == (1, 2)
         assert database.migrate() == ()
-        assert database.applied_versions() == (1,)
+        assert database.applied_versions() == (1, 2)
         journal_mode = database.connection().execute("PRAGMA journal_mode").fetchone()
         assert journal_mode is not None
         assert str(journal_mode[0]).lower() == "wal"
@@ -128,7 +136,7 @@ def test_failed_migration_rolls_back_partial_statements(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     bad = Migration(
-        version=2,
+        version=3,
         name="broken",
         statements=(
             "CREATE TABLE extra_table (id INTEGER PRIMARY KEY)",
@@ -140,7 +148,7 @@ def test_failed_migration_rolls_back_partial_statements(
     try:
         with pytest.raises(MigrationError):
             database.migrate()
-        assert database.applied_versions() == (1,)
+        assert database.applied_versions() == (1, 2)
         extra = (
             database.connection()
             .execute("SELECT name FROM sqlite_master WHERE name = 'extra_table'")
@@ -174,6 +182,7 @@ def test_site_repository_add_list_duplicate_and_remove_cascade(tmp_path: Path) -
             now=FIXED_START,
         )
         assert entry.site_key == "example.com"
+        assert entry.policy is SitePolicy.PROXY
         assert entry.status == "pending"
         assert entry.added_at == FIXED_START
         assert repository.get("example.com") == entry
@@ -187,12 +196,26 @@ def test_site_repository_add_list_duplicate_and_remove_cascade(tmp_path: Path) -
             repository.add("Invalid Key", "https://example.com/")
 
         repository.add("zeta.com", "https://zeta.com/", now=FIXED_START)
-        repository.add("alpha.com", "https://alpha.com/", now=FIXED_START)
+        repository.add(
+            "alpha.com",
+            "https://alpha.com/",
+            policy=SitePolicy.DIRECT,
+            now=FIXED_START,
+        )
         assert [site.site_key for site in repository.list_sites()] == [
             "alpha.com",
             "example.com",
             "zeta.com",
         ]
+        assert [site.site_key for site in repository.list_sites(policy=SitePolicy.DIRECT)] == [
+            "alpha.com"
+        ]
+        updated = repository.set_policy("zeta.com", SitePolicy.DIRECT, now=FIXED_GENERATED)
+        assert updated.policy is SitePolicy.DIRECT
+        assert updated.updated_at == FIXED_GENERATED
+        assert repository.get("zeta.com") == updated
+        with pytest.raises(SiteNotFoundError):
+            repository.set_policy("missing.com", SitePolicy.DIRECT)
 
         scans = ScanRepository(database)
         scan = make_scan_result()
@@ -305,16 +328,21 @@ def test_scan_warning_and_tracker_records_round_trip(tmp_path: Path) -> None:
 def _manifest(
     *,
     exporter: str = "clash",
+    policy: SitePolicy = SitePolicy.PROXY,
     sites: tuple[str, ...] = ("b.com", "a.com"),
     export_id: UUID | None = None,
     options: ExportOptions | None = None,
 ) -> ExportManifest:
+    resolved_options = (
+        ExportOptions(policy=ExportPolicy(policy.value)) if options is None else options
+    )
     return ExportManifest(
         export_id=export_id if export_id is not None else uuid4(),
         mode=ExportMode.ALL,
         exporter=exporter,
+        policy=policy,
         sites=sites,
-        options=ExportOptions() if options is None else options,
+        options=resolved_options,
         previous_export_id=None,
         exported_at=FIXED_GENERATED,
         artifacts=("rules.yaml",),
@@ -367,8 +395,166 @@ def test_export_repository_manifests_and_cursor_keys(tmp_path: Path) -> None:
             repository.set_cursor("clash", ("a.com",), different_sites.export_id)
         with pytest.raises(StorageError, match="Invalid exporter"):
             repository.get_cursor("Bad Exporter", ("a.com",))
+
+        direct = _manifest(policy=SitePolicy.DIRECT)
+        repository.save_manifest(direct)
+        assert repository.get_cursor("clash", ("a.com", "b.com"), policy=SitePolicy.DIRECT) is None
+        repository.set_cursor(
+            "clash",
+            ("b.com", "a.com"),
+            direct.export_id,
+            policy=SitePolicy.DIRECT,
+        )
+        assert (
+            repository.get_cursor("clash", ("a.com", "b.com"), policy=SitePolicy.DIRECT)
+            == direct.export_id
+        )
+        assert repository.get_cursor("clash", ("a.com", "b.com")) == second.export_id
+        with pytest.raises(StorageError, match="must match"):
+            repository.set_cursor(
+                "clash",
+                ("a.com", "b.com"),
+                direct.export_id,
+                policy=SitePolicy.PROXY,
+            )
     finally:
         database.close()
+
+
+def test_export_rule_snapshot_round_trip_and_manifest_cascade(tmp_path: Path) -> None:
+    database = _make_db(tmp_path)
+    try:
+        repository = ExportRepository(database)
+        manifest = _manifest()
+        repository.save_manifest(manifest)
+        first = make_rule_item(RuleKind.DOMAIN_SUFFIX, "example.com")
+        second = make_rule_item(
+            RuleKind.DOMAIN_SUFFIX,
+            "direct.example",
+            action=SitePolicy.DIRECT,
+        )
+        repository.save_rule_snapshot(manifest.export_id, (second, first))
+        assert repository.get_rule_snapshot(manifest.export_id) == (second, first)
+
+        with pytest.raises(StorageError, match="Duplicate rule key"):
+            repository.save_rule_snapshot(manifest.export_id, (first, first))
+        with pytest.raises(StorageError, match="not found"):
+            repository.save_rule_snapshot(uuid4(), (first,))
+
+        database.connection().execute(
+            "DELETE FROM export_manifests WHERE export_id = ?",
+            (str(manifest.export_id),),
+        )
+        assert repository.get_rule_snapshot(manifest.export_id) == ()
+    finally:
+        database.close()
+
+
+def test_combined_manifest_options_and_snapshot_preserve_policy_metadata(
+    tmp_path: Path,
+) -> None:
+    database = _make_db(tmp_path)
+    try:
+        repository = ExportRepository(database)
+        options = ExportOptions(
+            policy=ExportPolicy.ALL,
+            layout=ExportLayout.COMBINED,
+            overlap=OverlapStrategy.PREFER_DIRECT,
+        )
+        manifest = _manifest(
+            policy=SitePolicy.DIRECT,
+            options=options,
+        )
+        repository.save_manifest(manifest)
+        assert repository.get_manifest(manifest.export_id) == manifest
+        assert repository.get_cursor("clash", manifest.sites, policy=SitePolicy.PROXY) is None
+        repository.set_cursor(
+            "clash",
+            manifest.sites,
+            manifest.export_id,
+            policy=SitePolicy.DIRECT,
+        )
+        assert (
+            repository.get_cursor("clash", manifest.sites, policy=SitePolicy.DIRECT)
+            == manifest.export_id
+        )
+    finally:
+        database.close()
+
+
+def test_v1_database_migrates_existing_sites_and_cursors_to_proxy(tmp_path: Path) -> None:
+    db_path = tmp_path / "v1.db"
+    database = Database(db_path)
+    try:
+        assert database.migrate((MIGRATIONS[0],)) == (1,)
+        connection = database.connection()
+        stamp = format_utc(FIXED_START)
+        connection.execute(
+            """
+            INSERT INTO sites (site_key, url, status, added_at, updated_at)
+            VALUES ('example.com', 'https://example.com/', 'pending', ?, ?)
+            """,
+            (stamp, stamp),
+        )
+        connection.execute(
+            """
+            INSERT INTO export_manifests (
+                export_id, exporter, mode, sites_json, exported_at,
+                schema_version, payload_json
+            ) VALUES ('legacy-export', 'clash', 'all', '["example.com"]', ?, 1, '{}')
+            """,
+            (stamp,),
+        )
+        connection.execute(
+            """
+            INSERT INTO diff_cursors (
+                exporter, sites_key, sites_json, export_id, updated_at
+            ) VALUES ('clash', '["example.com"]', '["example.com"]', 'legacy-export', ?)
+            """,
+            (stamp,),
+        )
+    finally:
+        database.close()
+
+    migrated = Database(db_path)
+    try:
+        assert migrated.migrate() == (2,)
+        site_row = (
+            migrated.connection()
+            .execute("SELECT policy FROM sites WHERE site_key = 'example.com'")
+            .fetchone()
+        )
+        assert site_row == ("proxy",)
+        manifest_row = (
+            migrated.connection()
+            .execute("SELECT policy FROM export_manifests WHERE export_id = 'legacy-export'")
+            .fetchone()
+        )
+        assert manifest_row == ("proxy",)
+        cursor_row = (
+            migrated.connection()
+            .execute("SELECT policy FROM diff_cursors WHERE exporter = 'clash'")
+            .fetchone()
+        )
+        assert cursor_row == ("proxy",)
+        migrated.connection().execute(
+            """
+            INSERT INTO sites (site_key, url, policy, status, added_at, updated_at)
+            VALUES ('direct.example', 'https://direct.example/', 'direct', 'pending', ?, ?)
+            """,
+            (format_utc(FIXED_START), format_utc(FIXED_START)),
+        )
+        invalid = (
+            "INSERT INTO sites (site_key, url, policy, status, added_at, updated_at) "
+            "VALUES ('bad.example', 'https://bad.example/', 'invalid', 'pending', ?, ?)"
+        )
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+            migrated.connection().execute(
+                invalid,
+                (format_utc(FIXED_START), format_utc(FIXED_START)),
+            )
+    finally:
+        migrated.close()
 
 
 def test_sqlite_enrichment_cache_ttl_persistence_and_purge(tmp_path: Path) -> None:
@@ -449,4 +635,4 @@ def test_canonical_json_is_sorted_and_round_trippable() -> None:
     scan = make_scan_result(scan_id=uuid4())
     payload = canonical_json(scan)
     assert payload == canonical_json(scan)
-    assert '"schema_version":1' in payload
+    assert '"schema_version":2' in payload

@@ -104,6 +104,28 @@ class RuleKind(StrEnum):
     IPV6_CIDR = "ipv6_cidr"
 
 
+class SitePolicy(StrEnum):
+    PROXY = "proxy"
+    DIRECT = "direct"
+
+
+class ExportPolicy(StrEnum):
+    PROXY = "proxy"
+    DIRECT = "direct"
+    ALL = "all"
+
+
+class ExportLayout(StrEnum):
+    SPLIT = "split"
+    COMBINED = "combined"
+
+
+class OverlapStrategy(StrEnum):
+    WARN = "warn"
+    PREFER_DIRECT = "prefer-direct"
+    PREFER_PROXY = "prefer-proxy"
+
+
 class ExportMode(StrEnum):
     ALL = "all"
     DIFF = "diff"
@@ -119,6 +141,8 @@ class ExportWarningCode(StrEnum):
     EMPTY_EXPORT = "empty_export"
     REMOVED_RULES_PRESENT = "removed_rules_present"
     FIRST_DIFF_EXPORT = "first_diff_export"
+    POLICY_OVERLAP = "policy_overlap"
+    POLICY_OVERLAP_RESOLVED = "policy_overlap_resolved"
 
 
 class BenchmarkSiteStatus(StrEnum):

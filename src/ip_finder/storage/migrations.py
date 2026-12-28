@@ -96,4 +96,52 @@ MIGRATIONS: tuple[Migration, ...] = (
             """,
         ),
     ),
+    Migration(
+        version=2,
+        name="site policies, policy cursors and export rule snapshots",
+        statements=(
+            """
+            ALTER TABLE sites
+            ADD COLUMN policy TEXT NOT NULL DEFAULT 'proxy'
+            CHECK (policy IN ('proxy', 'direct'))
+            """,
+            """
+            ALTER TABLE export_manifests
+            ADD COLUMN policy TEXT NOT NULL DEFAULT 'proxy'
+            CHECK (policy IN ('proxy', 'direct'))
+            """,
+            """
+            ALTER TABLE diff_cursors RENAME TO diff_cursors_v1
+            """,
+            """
+            CREATE TABLE diff_cursors (
+                exporter TEXT NOT NULL,
+                policy TEXT NOT NULL CHECK (policy IN ('proxy', 'direct')),
+                sites_key TEXT NOT NULL,
+                sites_json TEXT NOT NULL,
+                export_id TEXT NOT NULL REFERENCES export_manifests(export_id),
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (exporter, policy, sites_key)
+            )
+            """,
+            """
+            INSERT INTO diff_cursors (
+                exporter, policy, sites_key, sites_json, export_id, updated_at
+            )
+            SELECT exporter, 'proxy', sites_key, sites_json, export_id, updated_at
+            FROM diff_cursors_v1
+            """,
+            """
+            DROP TABLE diff_cursors_v1
+            """,
+            """
+            CREATE TABLE export_rule_snapshots (
+                export_id TEXT NOT NULL REFERENCES export_manifests(export_id) ON DELETE CASCADE,
+                rule_key TEXT NOT NULL,
+                item_json TEXT NOT NULL,
+                PRIMARY KEY (export_id, rule_key)
+            )
+            """,
+        ),
+    ),
 )

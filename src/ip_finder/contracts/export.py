@@ -8,10 +8,14 @@ from pydantic import Field, ValidationInfo, field_validator, model_validator
 
 from ip_finder.contracts.base import SCHEMA_VERSION, ContractModel, UtcDatetime
 from ip_finder.contracts.enums import (
+    ExportLayout,
     ExportMode,
+    ExportPolicy,
     ExportWarningCode,
     HostCategory,
+    OverlapStrategy,
     RuleKind,
+    SitePolicy,
     WarningSeverity,
 )
 from ip_finder.contracts.validators import (
@@ -69,6 +73,15 @@ class ExportOptions(ContractModel):
     include_passive: bool = False
     include_bgp_prefixes: bool = False
     force_shared_cdn: bool = False
+    policy: ExportPolicy = ExportPolicy.PROXY
+    layout: ExportLayout = ExportLayout.SPLIT
+    overlap: OverlapStrategy = OverlapStrategy.WARN
+
+    @model_validator(mode="after")
+    def _check_layout(self) -> ExportOptions:
+        if self.layout == ExportLayout.COMBINED and self.policy != ExportPolicy.ALL:
+            raise ValueError("combined layout requires policy=all")
+        return self
 
 
 class RuleItem(ContractModel):
@@ -80,6 +93,7 @@ class RuleItem(ContractModel):
     is_shared_cdn: bool = False
     cdn_provider: RuleId | None = None
     passive_only: bool = False
+    action: SitePolicy | None = None
 
     @field_validator("value")
     @classmethod
@@ -160,6 +174,17 @@ class ExportBundle(ContractModel):
             item.kind in _CIDR_KINDS for item in current
         ):
             raise ValueError("CIDR rules require include_bgp_prefixes")
+
+        all_items = (*self.items, *self.removed)
+        if self.options.policy == ExportPolicy.ALL:
+            if any(item.action is None for item in all_items):
+                raise ValueError("policy=all requires an action on every rule")
+        else:
+            concrete_policy = SitePolicy(self.options.policy.value)
+            if any(
+                item.action is not None and item.action != concrete_policy for item in all_items
+            ):
+                raise ValueError("rule action must match export policy")
         return self
 
 
@@ -194,6 +219,7 @@ class ExportManifest(ContractModel):
     export_id: UUID
     mode: ExportMode
     exporter: RuleId
+    policy: SitePolicy = SitePolicy.PROXY
     sites: tuple[DomainName, ...] = Field(min_length=1)
     options: ExportOptions
     previous_export_id: UUID | None = None
@@ -223,7 +249,16 @@ class ExportManifest(ContractModel):
             return None
         return _validate_artifact_path(value)
 
+    @model_validator(mode="after")
+    def _check_policy(self) -> ExportManifest:
+        if self.options.policy not in (
+            ExportPolicy.ALL,
+            ExportPolicy(self.policy.value),
+        ):
+            raise ValueError("manifest options policy must match its concrete policy")
+        return self
+
     @property
-    def cursor_key(self) -> tuple[str, tuple[str, ...]]:
-        """Diff cursor identity; policy flags are intentionally not part of the key."""
-        return (self.exporter, self.sites)
+    def cursor_key(self) -> tuple[str, str, tuple[str, ...]]:
+        """Diff cursor identity by exporter, concrete policy and sorted site set."""
+        return (self.exporter, self.policy.value, self.sites)

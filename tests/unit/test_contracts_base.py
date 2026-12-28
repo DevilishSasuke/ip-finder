@@ -21,8 +21,8 @@ class TimestampModel(ContractModel):
     at: UtcDatetime
 
 
-def test_schema_version_is_initial_release() -> None:
-    assert SCHEMA_VERSION == 1
+def test_schema_version_is_policy_aware_release() -> None:
+    assert SCHEMA_VERSION == 2
 
 
 def test_naive_datetime_is_rejected() -> None:
