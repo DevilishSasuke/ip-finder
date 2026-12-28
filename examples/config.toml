@@ -35,6 +35,10 @@ error_ttl_hours = 1.0
 timeout_s = 5.0
 ripestat_url = "https://stat.ripe.net/data/prefix-overview/data.json"
 
+[export]
+# Proxy group name written into Clash combined action rules.
+clash_proxy_group = "PROXY"
+
 # Optional proxy for future use. When enabled, DNS fallback outside the proxy
 # is forbidden, so dns.system_fallback must be set to false.
 # [proxy]

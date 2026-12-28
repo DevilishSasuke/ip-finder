@@ -45,3 +45,11 @@ class ScanError(ServiceError):
 
 class RefreshError(ServiceError):
     """Raised when a refresh request is malformed."""
+
+
+class ExportError(ServiceError):
+    """Raised when an export scenario cannot be completed."""
+
+
+class ExportValidationError(ExportError):
+    """Raised when export arguments or policy combinations are invalid."""

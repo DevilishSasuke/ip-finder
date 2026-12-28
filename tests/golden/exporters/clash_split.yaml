@@ -1,0 +1,7 @@
+payload:
+  - DOMAIN,login.example.com
+  - DOMAIN-SUFFIX,example.com
+  - IP-CIDR,93.184.216.0/24,no-resolve
+  - IP-CIDR,93.184.216.34/32,no-resolve
+  - IP-CIDR6,2606:2800:220::/48,no-resolve
+  - IP-CIDR6,2606:2800:220:1:248:1893:25c8:1946/128,no-resolve

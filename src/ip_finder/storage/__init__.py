@@ -9,7 +9,7 @@ from ip_finder.storage.errors import (
     SiteNotFoundError,
     StorageError,
 )
-from ip_finder.storage.export import ExportRepository
+from ip_finder.storage.export import ExportRepository, diff_rule_snapshots
 from ip_finder.storage.migrations import MIGRATIONS, Migration
 from ip_finder.storage.scans import ScanRepository
 from ip_finder.storage.sites import SiteEntry, SiteRepository, SiteStatus
@@ -29,4 +29,5 @@ __all__ = [
     "SiteStatus",
     "SqliteEnrichmentCache",
     "StorageError",
+    "diff_rule_snapshots",
 ]

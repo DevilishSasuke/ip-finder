@@ -53,12 +53,26 @@ class AsnSettings(ContractModel):
     ripestat_url: HttpsUrl = "https://stat.ripe.net/data/prefix-overview/data.json"
 
 
+class ExportSettings(ContractModel):
+    clash_proxy_group: str = "PROXY"
+
+    @field_validator("clash_proxy_group")
+    @classmethod
+    def _validate_clash_proxy_group(cls, value: str) -> str:
+        if not value or value != value.strip():
+            raise ValueError("clash_proxy_group must be non-empty and trimmed")
+        if any(char in value for char in ",\r\n"):
+            raise ValueError("clash_proxy_group must not contain commas or newlines")
+        return value
+
+
 class AppConfig(ContractModel):
     schema_version: Literal[1] = CONFIG_SCHEMA_VERSION
     proxy: ProxyConfig | None = None
     capture: CaptureOptions = Field(default_factory=CaptureOptions)
     dns: DnsSettings = Field(default_factory=DnsSettings)
     asn: AsnSettings = Field(default_factory=AsnSettings)
+    export: ExportSettings = Field(default_factory=ExportSettings)
     rulesets_dir: Path | None = None
 
     @field_validator("rulesets_dir", mode="before")

@@ -13,9 +13,22 @@ from rich.table import Table
 
 from ip_finder import __version__
 from ip_finder.config import AppConfig, ConfigError, load_config
-from ip_finder.contracts import ExportDisposition, ScanMode, ScanResult, SitePolicy
+from ip_finder.contracts import (
+    ExportDisposition,
+    ExportLayout,
+    ExportMode,
+    ExportPolicy,
+    OverlapStrategy,
+    ScanMode,
+    ScanResult,
+    SitePolicy,
+)
 from ip_finder.services.backup import backup_database, restore_database
-from ip_finder.services.errors import ServiceError
+from ip_finder.services.errors import (
+    ExportValidationError,
+    ServiceError,
+)
+from ip_finder.services.export import ExportResult, ExportService
 from ip_finder.services.library import (
     LibraryService,
     SiteSummary,
@@ -387,6 +400,105 @@ def refresh_command(
     _render_refresh(report, verbose=state.verbose)
     if report.failed:
         raise typer.Exit(code=1)
+
+
+def _render_export(result: ExportResult) -> None:
+    typer.echo(
+        f"Export completed: {result.exporter} "
+        f"mode={result.mode.value} policy={result.options.policy.value} "
+        f"layout={result.options.layout.value}"
+    )
+    for exported in result.policies:
+        files = ", ".join(artifact.relative_name for artifact in exported.artifacts)
+        typer.echo(
+            f"  {exported.policy.value}: {exported.manifest.item_count} rule(s), "
+            f"removed {exported.manifest.removed_count}; files: {files}"
+        )
+        if exported.removed_artifact is not None:
+            typer.echo(f"    removed rules: {exported.removed_artifact.relative_name}")
+    for path in result.written_paths:
+        typer.echo(f"  wrote {path}")
+    for warning in result.warnings:
+        typer.echo(f"  warning [{warning.code.value}]: {warning.message}")
+    for item in result.removed:
+        typer.echo(f"  removed rule: {item.key}")
+
+
+@app.command("export")
+def export_command(
+    context: typer.Context,
+    output: Annotated[
+        Path,
+        typer.Option("--output", "-o", help="Directory for rendered export artifacts."),
+    ],
+    sites: Annotated[
+        list[str] | None,
+        typer.Argument(help="Optional site keys to export (default: all matching sites)."),
+    ] = None,
+    site: Annotated[
+        list[str] | None,
+        typer.Option("--site", help="Site key to export; may be repeated."),
+    ] = None,
+    format_name: Annotated[
+        str,
+        typer.Option("--format", "-f", help="Export format: clash, keenetic_bat or plain."),
+    ] = "clash",
+    mode: Annotated[
+        ExportMode,
+        typer.Option("--mode", help="Export all effective rules or only the diff."),
+    ] = ExportMode.ALL,
+    policy: Annotated[
+        ExportPolicy,
+        typer.Option("--policy", help="Routing policy set to export."),
+    ] = ExportPolicy.PROXY,
+    layout: Annotated[
+        ExportLayout,
+        typer.Option("--layout", help="Split policy files or one combined action file."),
+    ] = ExportLayout.SPLIT,
+    overlap: Annotated[
+        OverlapStrategy,
+        typer.Option("--overlap", help="How proxy/direct rule overlaps are handled."),
+    ] = OverlapStrategy.WARN,
+    proxy_group: Annotated[
+        str | None,
+        typer.Option("--proxy-group", help="Clash proxy group name for combined rules."),
+    ] = None,
+    include_passive: Annotated[
+        bool,
+        typer.Option("--include-passive", help="Include passive-only domain candidates."),
+    ] = False,
+    include_bgp_prefixes: Annotated[
+        bool,
+        typer.Option("--include-bgp-prefixes", help="Include BGP CIDR prefixes."),
+    ] = False,
+    force_shared_cdn: Annotated[
+        bool,
+        typer.Option("--force-shared-cdn", help="Include public IPs/ranges of shared CDNs."),
+    ] = False,
+) -> None:
+    """Export effective rules for the library as routing artifacts."""
+    state = _state(context)
+    requested_sites = [*(sites or ()), *(site or ())]
+    try:
+        with ExportService(state.db_path, config=state.config) as service:
+            result = service.export(
+                output_dir=output,
+                exporter=format_name,
+                mode=mode,
+                policy=policy,
+                layout=layout,
+                overlap=overlap,
+                include_passive=include_passive,
+                include_bgp_prefixes=include_bgp_prefixes,
+                force_shared_cdn=force_shared_cdn,
+                proxy_group=proxy_group,
+                sites=requested_sites,
+            )
+    except ExportValidationError as exc:
+        _fail(str(exc), code=2)
+    except ServiceError as exc:
+        _fail(str(exc))
+    _render_export(result)
 
 
 def main() -> None:

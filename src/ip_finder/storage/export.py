@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from ip_finder.contracts import (
+    DiffResult,
     ExportManifest,
     RuleItem,
     SitePolicy,
@@ -27,6 +28,29 @@ from ip_finder.storage.serialization import (
 
 def _now_utc() -> datetime:
     return datetime.now(UTC)
+
+
+def diff_rule_snapshots(
+    previous: Iterable[RuleItem],
+    current: Iterable[RuleItem],
+) -> DiffResult:
+    """Compare two rule snapshots by RuleItem.key without mutating either set."""
+    previous_by_key = {item.key: item for item in previous}
+    current_by_key = {item.key: item for item in current}
+    added = tuple(
+        sorted(
+            (item for key, item in current_by_key.items() if key not in previous_by_key),
+            key=lambda item: item.key,
+        )
+    )
+    removed = tuple(
+        sorted(
+            (item for key, item in previous_by_key.items() if key not in current_by_key),
+            key=lambda item: item.key,
+        )
+    )
+    unchanged_count = len(previous_by_key.keys() & current_by_key.keys())
+    return DiffResult(added=added, removed=removed, unchanged_count=unchanged_count)
 
 
 def _normalize_sites(sites: Iterable[str]) -> tuple[str, ...]:

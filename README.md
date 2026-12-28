@@ -3,11 +3,14 @@
 CLI-утилита для сбора доменов, IP-адресов и CIDR-подсетей, необходимых для
 split-tunneling: через VPN должны идти только выбранные сайты.
 
-> Статус: Этап 6 завершён; Этап 7, части 1–3 (политики, SQLite v2, перенос
-> списка сайтов, backup/restore) реализованы и ожидают коммита. `core/`
-> заморожен, `contracts/` обновлён до v2 и снова заморожен. Доступны `add`,
-> `set-policy`, `scan`, `remove`, `list`, `refresh`, `export-library`,
-> `import-library`, `backup`, `restore`; экспортёры правил ещё не реализованы.
+> Статус: Этап 6 завершён; Этап 7 (политики `proxy`/`direct`, SQLite v2,
+> экспортёры `clash`/`keenetic_bat`/`plain`, команда `export` с режимами
+> `all`/`diff`, раскладками `split`/`combined`, пересечениями политик, снимками
+> и курсорами, перенос списка сайтов, backup/restore) реализован и ожидает
+> коммита. `core/` заморожен, `contracts/` обновлён до v2 и снова заморожен.
+> Доступны `add`, `set-policy`, `scan`, `remove`, `list`, `refresh`, `export`,
+> `export-library`, `import-library`, `backup`, `restore`; этапы 8–10 (отчёты,
+> бенчмарк, стабилизация и выпуск) не начаты.
 
 ## Требования
 
@@ -36,6 +39,9 @@ py -3.11 -m venv .venv
 .venv\Scripts\ip-finder.exe --db data\ip-finder.db set-policy example.com direct
 .venv\Scripts\ip-finder.exe --db data\ip-finder.db scan example.com
 .venv\Scripts\ip-finder.exe --db data\ip-finder.db refresh --all
+.venv\Scripts\ip-finder.exe --db data\ip-finder.db export -o out --format clash --policy all
+.venv\Scripts\ip-finder.exe --db data\ip-finder.db export -o out --format clash --policy all --layout combined --overlap prefer-direct --proxy-group VPN
+.venv\Scripts\ip-finder.exe --db data\ip-finder.db export -o out --format plain --policy proxy --mode diff --include-bgp-prefixes
 .venv\Scripts\ip-finder.exe --db data\ip-finder.db export-library library.json
 .venv\Scripts\ip-finder.exe --db data\ip-finder.db import-library library.json
 .venv\Scripts\ip-finder.exe --db data\ip-finder.db backup backups\ip-finder.db
@@ -43,6 +49,14 @@ py -3.11 -m venv .venv
 .venv\Scripts\ip-finder.exe --db data\ip-finder.db remove example.com
 ```
 
+`export` формирует правила для выбранных сайтов: по умолчанию `clash` в
+раскладке `split` с двумя файлами политик при `--policy all`; для объединённого
+файла с действиями `PROXY`/`DIRECT` используйте `--layout combined` (только
+`clash`). Флаги `--include-passive`, `--include-bgp-prefixes` и
+`--force-shared-cdn` меняют эффективный набор правил, а `--mode diff` выгружает
+только новые правила и сохраняет удалённые в sidecar `<файл>.removed.txt`.
+Имя proxy-группы Clash по умолчанию `PROXY`; его можно задать флагом
+`--proxy-group` или секцией `[export]` в конфиге (`clash_proxy_group`).
 `export-library`/`import-library` переносят только список сайтов (URL и
 политику), без истории сканов. Для полного переноса используйте `backup` и
 `restore`; восстановление поверх существующей БД требует `--force`.
@@ -56,7 +70,8 @@ py -3.11 -m venv .venv
   бенчмарка, правил и кэша ASN с типизированными кодами предупреждений и
   `schema_version`.
 - `ip_finder.config` — загрузка и валидация TOML-конфига (включая формат DoH
-  endpoint `json`/`wire`); пример в [`examples/config.toml`](examples/config.toml).
+  endpoint `json`/`wire` и секцию `[export]` с `clash_proxy_group`); пример в
+  [`examples/config.toml`](examples/config.toml).
 - `ip_finder.services.rulesets` — загрузка встроенных правил и пользовательских
   overlay-файлов из `rulesets/` (трекеры, категории, исключения схлопывания, CDN,
   закреплённый снимок PSL).
@@ -82,16 +97,26 @@ py -3.11 -m venv .venv
   и diff-курсоры по `(экспортёр, политика, сайты)`, SQLite-адаптер TTL-кэша
   ASN/BGP с очисткой устаревших записей; канонические JSON-документы контрактов
   с `schema_version=2` и чтением v1.
+- `ip_finder.exporters` — чистые рендереры `ExportBundle` без доступа к БД и
+  сети: `clash` (classical rule-provider YAML для split и action-bearing rules
+  для combined), `keenetic_bat` (только IPv4-строки `route ADD ... MASK ...`,
+  IPv6 пропускается с предупреждением `IPV6_UNSUPPORTED`), `plain` (отдельные
+  детерминированные списки доменов и CIDR).
 - `ip_finder.services` — сценарии библиотеки (`add`/`set-policy`/`remove`/`list`),
   скана (`scan` с загрузкой rulesets, локальным PSL-экстрактором и вызовом
   capture/enrichment), `refresh` с атомарностью по сайту и изоляцией ошибок;
-  версионированный JSON-экспорт/импорт списка сайтов; `backup`/`restore` SQLite
-  через backup API с проверкой целостности и атомарной заменой; общая утилита
-  атомарной записи файлов (`services/atomic.py`).
+  экспорт (`export`) со сборкой эффективных правил по политикам, фильтрацией
+  passive/trackers/BGP/Shared CDN/private, обнаружением и разрешением пересечений
+  `proxy`/`direct`, diff по снимкам, sidecar удалённых правил и атомарной
+  записью всех артефактов; версионированный JSON-экспорт/импорт списка сайтов;
+  `backup`/`restore` SQLite через backup API с проверкой целостности и
+  атомарной заменой; общая утилита атомарной записи файлов
+  (`services/atomic.py`).
 - `ip_finder.cli` — команды `add`, `set-policy`, `scan`, `remove`, `list`,
-  `refresh`, `export-library`, `import-library`, `backup`, `restore` на
-  Typer/Rich с глобальными опциями `--config`, `--db`, `--verbose`, понятными
-  кодами возврата и выводом ошибок без traceback и секретов.
+  `refresh`, `export`, `export-library`, `import-library`, `backup`, `restore`
+  на Typer/Rich с глобальными опциями `--config`, `--db`, `--verbose`,
+  понятными кодами возврата (валидационные ошибки экспорта — код 2) и выводом
+  ошибок без traceback и секретов.
 
 ## Документация
 

@@ -1,0 +1,2 @@
+example.com
+login.example.com

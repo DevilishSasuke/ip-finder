@@ -48,6 +48,7 @@ def test_default_config_values() -> None:
     assert config.asn.error_ttl_hours == 1.0
     assert config.asn.timeout_s == 5.0
     assert config.asn.ripestat_url == "https://stat.ripe.net/data/prefix-overview/data.json"
+    assert config.export.clash_proxy_group == "PROXY"
     assert config.rulesets_dir is None
 
 
@@ -295,3 +296,15 @@ def test_asn_settings_validation() -> None:
         AsnSettings(timeout_s=61)
     with pytest.raises(ValidationError, match="must use https"):
         AsnSettings(ripestat_url="http://stat.ripe.net/data/prefix-overview/data.json")
+
+
+def test_export_settings_validation(tmp_path: Path) -> None:
+    from ip_finder.config import ExportSettings
+
+    assert ExportSettings().clash_proxy_group == "PROXY"
+    for value in ("", "  PROXY", "bad,group", "bad\ngroup"):
+        with pytest.raises(ValidationError):
+            ExportSettings(clash_proxy_group=value)
+
+    path = _write(tmp_path, '[export]\nclash_proxy_group = "VPN"\n')
+    assert load_config_file(path).export.clash_proxy_group == "VPN"

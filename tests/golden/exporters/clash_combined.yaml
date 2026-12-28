@@ -1,0 +1,7 @@
+rules:
+  - DOMAIN,login.example.com,DIRECT
+  - DOMAIN-SUFFIX,example.com,PROXY
+  - IP-CIDR,93.184.216.0/24,PROXY,no-resolve
+  - IP-CIDR,93.184.216.34/32,PROXY,no-resolve
+  - IP-CIDR6,2606:2800:220::/48,DIRECT,no-resolve
+  - IP-CIDR6,2606:2800:220:1:248:1893:25c8:1946/128,PROXY,no-resolve
