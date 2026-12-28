@@ -684,6 +684,57 @@ def test_benchmark_output_resolution_and_write_errors(
         )
 
 
+def test_benchmark_runs_capture_without_running_event_loop(
+    tmp_path: Path,
+    bundled_rules: RulesBundle,
+    host_collapser: HostCollapser,
+) -> None:
+    spec = _spec(_site("site", "https://site.example/", {"pattern": "site.example"}))
+    scan = make_scan_result()
+    base_capture = _capture_fake({"site.example": scan})
+    loop_errors: list[RuntimeError] = []
+
+    def capture(
+        request: ScanRequest,
+        *,
+        rules: RulesBundle,
+        collapser: HostCollapser,
+        session_factory: BrowserSessionFactory | None = None,
+        now: Callable[[], datetime] | None = None,
+    ) -> ScanResult:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError as exc:
+            loop_errors.append(exc)
+        else:
+            raise AssertionError("capture_impl ran inside an active asyncio loop")
+        return base_capture(
+            request,
+            rules=rules,
+            collapser=collapser,
+            session_factory=session_factory,
+            now=now,
+        )
+
+    service = BenchmarkService(
+        config=AppConfig(),
+        rules=bundled_rules,
+        collapser=host_collapser,
+        now=_Clock(),
+    )
+    result = asyncio.run(
+        service.benchmark(
+            spec,
+            output=tmp_path / "capture-thread.html",
+            capture_fn=capture,
+            enrich_fn=_enrich_identity,
+        )
+    )
+
+    assert result.summary.sites_completed == 1
+    assert len(loop_errors) == 1
+
+
 def test_benchmark_site_matching_ignores_passive_hosts(
     tmp_path: Path,
     bundled_rules: RulesBundle,

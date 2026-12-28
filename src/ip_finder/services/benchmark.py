@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -542,7 +543,8 @@ class BenchmarkService:
             capture=self._config.capture,
         )
         try:
-            captured = capture_impl(
+            captured = await asyncio.to_thread(
+                capture_impl,
                 request,
                 rules=rules,
                 collapser=collapser,

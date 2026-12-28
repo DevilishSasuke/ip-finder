@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -175,7 +176,8 @@ class ScanService:
                     capture=self._config.capture,
                 )
                 try:
-                    captured = capture_impl(
+                    captured = await asyncio.to_thread(
+                        capture_impl,
                         request,
                         rules=rules,
                         collapser=collapser,

@@ -425,6 +425,67 @@ def test_scan_service_failure_status_preserved_when_no_new_scan(
         database.close()
 
 
+def test_scan_service_runs_capture_without_running_event_loop(
+    tmp_path: Path,
+    bundled_rules: RulesBundle,
+    host_collapser: HostCollapser,
+) -> None:
+    config = AppConfig()
+    db_path = tmp_path / "capture-thread.db"
+    clock = _Clock()
+    _add_site(
+        db_path,
+        config=config,
+        rules=bundled_rules,
+        collapser=host_collapser,
+        now=clock,
+    )
+    captured: list[ScanRequest] = []
+    base_capture = _capture_fake(clock, captured)
+    loop_errors: list[RuntimeError] = []
+
+    def capture(
+        request: ScanRequest,
+        *,
+        rules: RulesBundle,
+        collapser: HostCollapser,
+        session_factory: BrowserSessionFactory | None = None,
+        now: Callable[[], datetime] | None = None,
+    ) -> ScanResult:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError as exc:
+            loop_errors.append(exc)
+        else:
+            raise AssertionError("capture_impl ran inside an active asyncio loop")
+        return base_capture(
+            request,
+            rules=rules,
+            collapser=collapser,
+            session_factory=session_factory,
+            now=now,
+        )
+
+    with ScanService(
+        db_path,
+        config=config,
+        rules=bundled_rules,
+        collapser=host_collapser,
+        now=clock,
+    ) as service:
+        scan = asyncio.run(
+            service.scan_site(
+                "example.com",
+                capture_fn=capture,
+                enrich_fn=_enrich_fake([]),
+            )
+        )
+
+    assert scan.site_key == "example.com"
+    assert len(captured) == 1
+    assert len(loop_errors) == 1
+
+
 def test_scan_service_missing_invalid_database_and_ruleset_errors(
     tmp_path: Path,
     bundled_rules: RulesBundle,
