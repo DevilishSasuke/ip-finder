@@ -13,6 +13,8 @@ sites:
         required: false
       - pattern: "*.vk-cdn.net"
         required: false
+      - pattern: "*.vk.ru"
+        required: false
 
   - id: youtube
     name: YouTube
@@ -64,4 +66,8 @@ sites:
       - pattern: "*.twitch.tv"
         required: false
       - pattern: "*.ttvnw.net"
+        required: false
+      - pattern: "*.jtvnw.net"
+        required: false
+      - pattern: "*.live-video.net"
         required: false

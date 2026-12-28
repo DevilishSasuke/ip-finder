@@ -151,6 +151,43 @@ def test_cli_export_all_then_diff_reports_removed_rules(tmp_path: Path) -> None:
     )
 
 
+def test_cli_export_warning_includes_rule_context(tmp_path: Path) -> None:
+    db_path = tmp_path / "cli-warning.db"
+    address = "2606:2800:220:1:248:1893:25c8:1946"
+    _seed_db(
+        db_path,
+        [
+            (
+                "ipv6.example",
+                SitePolicy.PROXY,
+                (
+                    make_host_record(
+                        "www.ipv6.example",
+                        canonical_key="ipv6.example",
+                        ips=(make_ip_record(address),),
+                    ),
+                ),
+            )
+        ],
+    )
+    output = tmp_path / "keenetic"
+    result = _invoke(
+        db_path,
+        "export",
+        "-o",
+        str(output),
+        "--format",
+        "keenetic_bat",
+        "--policy",
+        "proxy",
+    )
+    assert result.exit_code == 0, _text(result)
+    text = _text(result)
+    assert "warning [ipv6_unsupported]" in text
+    assert f"(rule=ipv6_host:{address})" in text
+    assert (output / "routes.bat").read_text(encoding="utf-8") == ""
+
+
 def test_cli_export_combined_uses_flag_and_config_proxy_group(tmp_path: Path) -> None:
     db_path = tmp_path / "cli.db"
     _seed_db(

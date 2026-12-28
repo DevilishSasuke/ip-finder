@@ -346,6 +346,69 @@ def test_export_passive_tracker_and_keenetic_ipv6_warning(tmp_path: Path) -> Non
     assert all(item.category is not HostCategory.TRACKERS_ADS for item in included_bundle.items)
 
 
+def test_export_ipv6_only_host_uses_128_and_bgp_prefix_with_keenetic_warning(
+    tmp_path: Path,
+    host_collapser: HostCollapser,
+) -> None:
+    site = "ipv6only.example"
+    address = "2606:2800:220:1:248:1893:25c8:1946"
+    host = make_host_record(
+        "www.ipv6only.example",
+        canonical_key=site,
+        ips=(
+            make_ip_record(
+                address,
+                asn=15133,
+                asn_name="Example Edge",
+                bgp_prefix="2606:2800:220::/48",
+            ),
+        ),
+    )
+    db_path = _seed_db(tmp_path, [(site, SitePolicy.PROXY, (host,))])
+
+    default_clash = _export(
+        db_path,
+        tmp_path / "clash-default",
+        exporter="clash",
+        collapser=host_collapser,
+    )
+    assert set(_keys(default_clash.bundles[0].items)) == {
+        "domain_suffix:ipv6only.example",
+        f"ipv6_host:{address}",
+    }
+
+    bgp_clash = _export(
+        db_path,
+        tmp_path / "clash-bgp",
+        exporter="clash",
+        include_bgp_prefixes=True,
+        collapser=host_collapser,
+    )
+    assert set(_keys(bgp_clash.bundles[0].items)) == {
+        "domain_suffix:ipv6only.example",
+        "ipv6_cidr:2606:2800:220::/48",
+        f"ipv6_host:{address}",
+    }
+
+    keenetic = _export(
+        db_path,
+        tmp_path / "keenetic",
+        exporter="keenetic_bat",
+        include_bgp_prefixes=True,
+        collapser=host_collapser,
+    )
+    ipv6_warnings = [
+        warning
+        for warning in keenetic.warnings
+        if warning.code is ExportWarningCode.IPV6_UNSUPPORTED
+    ]
+    assert {warning.rule for warning in ipv6_warnings} == {
+        f"ipv6_host:{address}",
+        "ipv6_cidr:2606:2800:220::/48",
+    }
+    assert (tmp_path / "keenetic" / "routes.bat").read_text(encoding="utf-8") == ""
+
+
 @pytest.mark.parametrize(
     ("exporter", "expected_names"),
     [

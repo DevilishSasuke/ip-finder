@@ -108,6 +108,29 @@ async def test_doh_json_resolves_cname_chain_a_and_aaaa_with_invalid_record_skip
 
 
 @pytest.mark.asyncio
+async def test_doh_json_resolves_ipv6_only_host_without_warnings() -> None:
+    table: dict[tuple[str, str], httpx.Response | Exception] = {
+        ("ipv6only.example.com", "CNAME"): _json_ok(),
+        ("ipv6only.example.com", "A"): _json_ok(),
+        ("ipv6only.example.com", "AAAA"): _json_ok(
+            _answer("ipv6only.example.com", "AAAA", "2606:4700::1")
+        ),
+    }
+    with respx.mock(assert_all_called=False) as router:
+        router.get(_JSON_ENDPOINT.url).mock(side_effect=_json_handler(table))
+        resolver = DohResolver((_JSON_ENDPOINT,), system_fallback=False)
+        result = await resolver.resolve("ipv6only.example.com")
+
+    assert [item.address for item in result.addresses] == ["2606:4700::1"]
+    assert result.addresses[0].source == DnsSource(
+        transport=DnsTransport.DOH,
+        provider="json-ep",
+    )
+    assert result.cname_chain == ()
+    assert result.warnings == ()
+
+
+@pytest.mark.asyncio
 async def test_doh_wire_format_parses_rfc8484_requests_and_responses() -> None:
     wire_endpoint = ConfigDohEndpoint(
         name="wire-ep",

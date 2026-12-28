@@ -270,6 +270,47 @@ async def test_enrich_scan_result_populates_ips_asn_bgp_and_shared_cdn_warning(
 
 
 @pytest.mark.asyncio
+async def test_enrich_scan_result_supports_ipv6_only_hosts(
+    bundled_rules: RulesBundle,
+) -> None:
+    input_host = _host("ipv6only.example.com")
+    input_scan = _scan(input_host)
+    ipv6_address = "2606:2800:220:1:248:1893:25c8:1946"
+    dns = FakeDnsResolver(
+        {
+            "ipv6only.example.com": _dns_result(
+                "ipv6only.example.com",
+                addresses=(_resolved(ipv6_address),),
+            )
+        }
+    )
+
+    def asn_handler(address: str, _call: int) -> AsnOutcome:
+        assert address == ipv6_address
+        return _asn_result(address, asn=64500, name="Example IPv6", prefix="2606:2800:220::/48")
+
+    asn = FakeAsnClient(asn_handler)
+
+    enriched = await enrich_scan_result(
+        input_scan,
+        rules=bundled_rules,
+        dns_resolver=dns,
+        asn_resolver=asn,
+    )
+
+    host = enriched.hosts[0]
+    assert [record.address for record in host.ips] == [ipv6_address]
+    record = host.ips[0]
+    assert record.version == 6
+    assert record.asn == 64500
+    assert record.asn_name == "Example IPv6"
+    assert record.bgp_prefix == "2606:2800:220::/48"
+    assert record.is_public is True
+    assert record.scope is IpScope.PUBLIC
+    assert enriched.warnings == ()
+
+
+@pytest.mark.asyncio
 async def test_enrich_scan_result_skips_passive_only_hosts_by_default(
     bundled_rules: RulesBundle,
 ) -> None:

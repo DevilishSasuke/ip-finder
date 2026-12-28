@@ -120,6 +120,11 @@ def test_root_benchmarks_yaml_loads_default_sites() -> None:
     ]
     for site in spec.sites:
         assert any(pattern.required for pattern in site.expected)
+    patterns_by_site = {
+        site.id: {pattern.pattern for pattern in site.expected} for site in spec.sites
+    }
+    assert "*.vk.ru" in patterns_by_site["vk"]
+    assert {"*.jtvnw.net", "*.live-video.net"} <= patterns_by_site["twitch"]
 
 
 def test_load_benchmark_spec_accepts_custom_yaml(tmp_path: Path) -> None:

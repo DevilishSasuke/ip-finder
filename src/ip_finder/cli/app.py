@@ -18,9 +18,11 @@ from ip_finder.contracts import (
     ExportLayout,
     ExportMode,
     ExportPolicy,
+    ExportWarning,
     OverlapStrategy,
     ScanMode,
     ScanResult,
+    ScanWarning,
     SitePolicy,
 )
 from ip_finder.services.backup import backup_database, restore_database
@@ -136,6 +138,21 @@ def _included_host_count(scan: ScanResult) -> int:
     return sum(1 for host in scan.hosts if host.disposition is ExportDisposition.INCLUDED)
 
 
+def _format_scan_warning(warning: ScanWarning) -> str:
+    context: list[str] = []
+    if warning.host is not None:
+        context.append(f"host={warning.host}")
+    if warning.address is not None:
+        context.append(f"ip={warning.address}")
+    suffix = f" ({', '.join(context)})" if context else ""
+    return f"  warning [{warning.code.value}]: {warning.message}{suffix}"
+
+
+def _format_export_warning(warning: ExportWarning) -> str:
+    suffix = f" (rule={warning.rule})" if warning.rule is not None else ""
+    return f"  warning [{warning.code.value}]: {warning.message}{suffix}"
+
+
 def _print_scan_summary(scan: ScanResult, *, label: str, verbose: bool) -> None:
     typer.echo(f"{label} {scan.site_key} (scan {scan.scan_id})")
     typer.echo(
@@ -147,7 +164,7 @@ def _print_scan_summary(scan: ScanResult, *, label: str, verbose: bool) -> None:
     if verbose:
         typer.echo(f"Rulesets: {scan.ruleset_version}")
     for warning in scan.warnings:
-        typer.echo(f"  warning [{warning.code.value}]: {warning.message}")
+        typer.echo(_format_scan_warning(warning))
 
 
 @app.command("add")
@@ -425,7 +442,7 @@ def _render_export(result: ExportResult) -> None:
     for path in result.written_paths:
         typer.echo(f"  wrote {path}")
     for warning in result.warnings:
-        typer.echo(f"  warning [{warning.code.value}]: {warning.message}")
+        typer.echo(_format_export_warning(warning))
     for item in result.removed:
         typer.echo(f"  removed rule: {item.key}")
 

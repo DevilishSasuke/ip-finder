@@ -8,7 +8,13 @@ import pytest
 from typer.testing import CliRunner, Result
 
 from ip_finder.cli.app import app
-from ip_finder.contracts import RulesBundle, ScanRequest, ScanResult
+from ip_finder.contracts import (
+    RulesBundle,
+    ScanRequest,
+    ScanResult,
+    ScanWarning,
+    ScanWarningCode,
+)
 from ip_finder.core import BrowserSessionFactory, HostCollapser
 from tests.unit.factories import (
     FIXED_END,
@@ -155,6 +161,151 @@ def test_cli_scan_missing_site_and_capture_failure(tmp_path: Path) -> None:
     assert missing.exit_code == 1
     assert "Site not found" in _text(missing)
     assert "Traceback" not in _text(missing)
+
+
+def test_cli_scan_warnings_include_host_and_ip_context(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_path = tmp_path / "warning-cli.db"
+    assert _invoke(db_path, "add", "https://www.example.com/").exit_code == 0
+    base_capture = _fake_capture
+
+    def warning_capture(
+        request: ScanRequest,
+        *,
+        rules: RulesBundle,
+        collapser: HostCollapser,
+        session_factory: BrowserSessionFactory | None = None,
+        now: object | None = None,
+    ) -> ScanResult:
+        scan = base_capture(
+            request,
+            rules=rules,
+            collapser=collapser,
+            session_factory=session_factory,
+            now=now,
+        )
+        warnings = (
+            ScanWarning(
+                code=ScanWarningCode.SHARED_CDN_DETECTED,
+                message="Shared CDN detected: Cloudflare (93.184.216.34)",
+                host="www.example.com",
+                address="93.184.216.34",
+            ),
+            ScanWarning(
+                code=ScanWarningCode.SHARED_CDN_DETECTED,
+                message="Shared CDN detected: Cloudflare (93.184.216.35)",
+                host="www.example.com",
+                address="93.184.216.35",
+            ),
+        )
+        return scan.model_copy(update={"warnings": warnings})
+
+    monkeypatch.setattr("ip_finder.services.scan.capture_scan", warning_capture)
+    scanned = _invoke(db_path, "scan", "example.com")
+
+    assert scanned.exit_code == 0, _text(scanned)
+    lines = [line.strip() for line in _text(scanned).splitlines()]
+    assert (
+        "warning [shared_cdn_detected]: "
+        "Shared CDN detected: Cloudflare (93.184.216.34) "
+        "(host=www.example.com, ip=93.184.216.34)"
+    ) in lines
+    assert (
+        "warning [shared_cdn_detected]: "
+        "Shared CDN detected: Cloudflare (93.184.216.35) "
+        "(host=www.example.com, ip=93.184.216.35)"
+    ) in lines
+
+
+def test_cli_idn_domain_uses_punycode_across_add_scan_and_export(tmp_path: Path) -> None:
+    db_path = tmp_path / "nested dir with spaces" / "idn.db"
+    added = _invoke(db_path, "add", "https://пример.рф/путь?token=secret#frag")
+    assert added.exit_code == 0, _text(added)
+    added_text = _text(added)
+    assert "xn--e1afmkfd.xn--p1ai" in added_text
+    assert "secret" not in added_text
+    assert "frag" not in added_text
+
+    scanned = _invoke(db_path, "scan", "пример.рф")
+    assert scanned.exit_code == 0, _text(scanned)
+    scanned_text = _text(scanned)
+    assert "xn--e1afmkfd.xn--p1ai" in scanned_text
+    assert "Traceback" not in scanned_text
+
+    output = tmp_path / "out dir"
+    exported = _invoke(
+        db_path,
+        "export",
+        "-o",
+        str(output),
+        "--format",
+        "plain",
+        "--policy",
+        "proxy",
+    )
+    assert exported.exit_code == 0, _text(exported)
+    domains = (output / "domains.txt").read_text(encoding="utf-8")
+    assert "xn--e1afmkfd.xn--p1ai" in domains
+    assert "пример.рф" not in domains
+
+
+def test_cli_scan_missing_chromium_error_is_clean(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_path = tmp_path / "chromium-cli.db"
+    assert _invoke(db_path, "add", "https://example.com/").exit_code == 0
+
+    def missing_chromium(
+        request: ScanRequest,
+        *,
+        rules: RulesBundle,
+        collapser: HostCollapser,
+        session_factory: BrowserSessionFactory | None = None,
+        now: object | None = None,
+    ) -> ScanResult:
+        del request, rules, collapser, session_factory, now
+        raise RuntimeError(
+            "Executable doesn't exist at C:\\Users\\test\\AppData\\Local\\ms-playwright\\chrome.exe"
+        )
+
+    monkeypatch.setattr("ip_finder.services.scan.capture_scan", missing_chromium)
+    failed = _invoke(db_path, "scan", "example.com")
+    assert failed.exit_code == 1
+    failed_text = _text(failed)
+    assert "Scan failed" in failed_text
+    assert "Executable doesn't exist" in failed_text
+    assert "Traceback" not in failed_text
+
+    listed = _invoke(db_path, "list")
+    assert listed.exit_code == 0
+    assert "error" in _text(listed)
+
+
+def test_cli_corrupt_database_and_missing_rulesets_errors_are_clean(tmp_path: Path) -> None:
+    corrupt_db = tmp_path / "corrupt.db"
+    corrupt_db.write_bytes(b"definitely not a sqlite database")
+    corrupt = _invoke(corrupt_db, "list")
+    assert corrupt.exit_code == 1
+    corrupt_text = _text(corrupt)
+    assert "Error:" in corrupt_text
+    assert "database" in corrupt_text.lower()
+    assert "Traceback" not in corrupt_text
+
+    config = tmp_path / "missing-rulesets.toml"
+    config.write_text('rulesets_dir = "missing-rules"\n', encoding="utf-8")
+    missing_rules = _invoke(
+        tmp_path / "rulesets.db",
+        "add",
+        "https://example.com/",
+        config=config,
+    )
+    assert missing_rules.exit_code == 1
+    rules_text = _text(missing_rules)
+    assert "Ruleset overlay directory does not exist" in rules_text
+    assert "Traceback" not in rules_text
 
 
 def test_cli_refresh_all_specific_and_validation(tmp_path: Path) -> None:
