@@ -53,3 +53,11 @@ class ExportError(ServiceError):
 
 class ExportValidationError(ExportError):
     """Raised when export arguments or policy combinations are invalid."""
+
+
+class ReportError(ServiceError):
+    """Raised when a report cannot be selected, rendered or written."""
+
+
+class ReportValidationError(ReportError):
+    """Raised when report selection arguments are malformed."""

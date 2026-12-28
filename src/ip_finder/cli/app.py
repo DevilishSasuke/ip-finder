@@ -26,6 +26,8 @@ from ip_finder.contracts import (
 from ip_finder.services.backup import backup_database, restore_database
 from ip_finder.services.errors import (
     ExportValidationError,
+    ReportError,
+    ReportValidationError,
     ServiceError,
 )
 from ip_finder.services.export import ExportResult, ExportService
@@ -41,6 +43,7 @@ from ip_finder.services.portability import (
     import_library as import_library_file,
 )
 from ip_finder.services.refresh import RefreshReport, RefreshService
+from ip_finder.services.report import ReportService
 from ip_finder.services.scan import ScanService
 
 app = typer.Typer(
@@ -499,6 +502,42 @@ def export_command(
     except ServiceError as exc:
         _fail(str(exc))
     _render_export(result)
+
+
+@app.command("report")
+def report_command(
+    context: typer.Context,
+    site_key: Annotated[
+        str | None,
+        typer.Argument(help="Library site key to report (current or latest scan)."),
+    ] = None,
+    scan_id: Annotated[
+        str | None,
+        typer.Option("--scan", "--scan-id", help="Specific scan UUID to report."),
+    ] = None,
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", "-o", help="Path to write a standalone HTML report."),
+    ] = None,
+) -> None:
+    """Render a terminal scan report and optionally an autonomous HTML file."""
+    state = _state(context)
+    try:
+        with ReportService(state.db_path, config=state.config) as service:
+            result = service.report(
+                site_key=site_key,
+                scan_id=scan_id,
+                output=output,
+            )
+    except ReportValidationError as exc:
+        _fail(str(exc), code=2)
+    except ReportError as exc:
+        _fail(str(exc))
+    except ServiceError as exc:
+        _fail(str(exc))
+    Console().print(result.terminal)
+    if result.output_path is not None:
+        typer.echo(f"Report written to {result.output_path}")
 
 
 def main() -> None:

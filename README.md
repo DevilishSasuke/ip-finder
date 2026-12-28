@@ -3,14 +3,12 @@
 CLI-утилита для сбора доменов, IP-адресов и CIDR-подсетей, необходимых для
 split-tunneling: через VPN должны идти только выбранные сайты.
 
-> Статус: Этап 6 завершён; Этап 7 (политики `proxy`/`direct`, SQLite v2,
-> экспортёры `clash`/`keenetic_bat`/`plain`, команда `export` с режимами
-> `all`/`diff`, раскладками `split`/`combined`, пересечениями политик, снимками
-> и курсорами, перенос списка сайтов, backup/restore) реализован и ожидает
-> коммита. `core/` заморожен, `contracts/` обновлён до v2 и снова заморожен.
-> Доступны `add`, `set-policy`, `scan`, `remove`, `list`, `refresh`, `export`,
-> `export-library`, `import-library`, `backup`, `restore`; этапы 8–10 (отчёты,
-> бенчмарк, стабилизация и выпуск) не начаты.
+> Статус: Этапы 1–8 завершены; Этап 8 (отчёты) реализован и ожидает коммита:
+> Rich-дерево в терминале и автономный тёмный HTML-отчёт без внешних ресурсов,
+> сервис `ReportService` и команда `report`. `core/` и `contracts/` заморожены и
+> не менялись. Доступны `add`, `set-policy`, `scan`, `remove`, `list`, `refresh`,
+> `export`, `report`, `export-library`, `import-library`, `backup`, `restore`;
+> этапы 9–10 (бенчмарк, стабилизация и выпуск) не начаты.
 
 ## Требования
 
@@ -42,6 +40,8 @@ py -3.11 -m venv .venv
 .venv\Scripts\ip-finder.exe --db data\ip-finder.db export -o out --format clash --policy all
 .venv\Scripts\ip-finder.exe --db data\ip-finder.db export -o out --format clash --policy all --layout combined --overlap prefer-direct --proxy-group VPN
 .venv\Scripts\ip-finder.exe --db data\ip-finder.db export -o out --format plain --policy proxy --mode diff --include-bgp-prefixes
+.venv\Scripts\ip-finder.exe --db data\ip-finder.db report example.com -o reports\example.html
+.venv\Scripts\ip-finder.exe --db data\ip-finder.db report --scan 00000000-0000-0000-0000-000000000000 -o reports\scan.html
 .venv\Scripts\ip-finder.exe --db data\ip-finder.db export-library library.json
 .venv\Scripts\ip-finder.exe --db data\ip-finder.db import-library library.json
 .venv\Scripts\ip-finder.exe --db data\ip-finder.db backup backups\ip-finder.db
@@ -60,6 +60,13 @@ py -3.11 -m venv .venv
 `export-library`/`import-library` переносят только список сайтов (URL и
 политику), без истории сканов. Для полного переноса используйте `backup` и
 `restore`; восстановление поверх существующей БД требует `--force`.
+
+`report` печатает Rich-дерево по текущему скану сайта (или по конкретному скану
+через `--scan`/`--scan-id`) и по `-o/--output` атомарно записывает автономный
+тёмный HTML без внешних CSS/JS/шрифтов и сетевых ссылок. В отчёте видны
+категории хостов, доказательства, IP/ASN/BGP/CIDR, бейджи Shared CDN, пассивные
+кандидаты с провенансом, предупреждения и отдельный блок трекеров/рекламы,
+которые по-прежнему исключаются из экспорта.
 
 Живой `scan`/`refresh` требует установленный Chromium (`playwright install chromium`)
 и сеть; офлайн-тесты используют моки capture/enrichment и временную SQLite-БД.
@@ -110,13 +117,19 @@ py -3.11 -m venv .venv
   `proxy`/`direct`, diff по снимкам, sidecar удалённых правил и атомарной
   записью всех артефактов; версионированный JSON-экспорт/импорт списка сайтов;
   `backup`/`restore` SQLite через backup API с проверкой целостности и
-  атомарной заменой; общая утилита атомарной записи файлов
-  (`services/atomic.py`).
+  атомарной заменой; `ReportService` с выбором текущего или исторического скана
+  по сайту/scan id, построением отчётов и атомарной записью HTML; общая утилита
+  атомарной записи файлов (`services/atomic.py`).
+- `ip_finder.reporters` — единая модель представления отчёта из контрактов
+  `ScanResult` (категории, IP/CIDR/ASN, Shared CDN, пассивные кандидаты с
+  провенансом, трекеры отдельным блоком, предупреждения), терминальное
+  Rich-дерево и автономный тёмный HTML со встроенными CSS/JS, сворачиваемым
+  деревом и экранированием всех строк; без доступа к БД и сети.
 - `ip_finder.cli` — команды `add`, `set-policy`, `scan`, `remove`, `list`,
-  `refresh`, `export`, `export-library`, `import-library`, `backup`, `restore`
-  на Typer/Rich с глобальными опциями `--config`, `--db`, `--verbose`,
-  понятными кодами возврата (валидационные ошибки экспорта — код 2) и выводом
-  ошибок без traceback и секретов.
+  `refresh`, `export`, `report`, `export-library`, `import-library`, `backup`,
+  `restore` на Typer/Rich с глобальными опциями `--config`, `--db`, `--verbose`,
+  понятными кодами возврата (валидационные ошибки экспорта/отчёта — код 2) и
+  выводом ошибок без traceback и секретов.
 
 ## Документация
 
