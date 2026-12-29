@@ -159,7 +159,7 @@ def run_web(
 
     from ip_finder.web.app import create_app
 
-    app = create_app(context)
+    app = create_app(context, host=host, port=port)
     url = build_base_url(host, port)
     echo(f"ip-finder web UI: {url}")
     on_ready = make_ready_callback(url, open_browser=open_browser, browser_opener=browser_opener)

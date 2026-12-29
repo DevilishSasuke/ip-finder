@@ -167,7 +167,10 @@ async def test_create_app_serves_static_page_and_health_session_stubs(tmp_path: 
     context = _context(tmp_path, portable=True)
     app = create_app(context)
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with httpx.AsyncClient(
+        transport=transport,
+        base_url="http://127.0.0.1:8765",
+    ) as client:
         index = await client.get("/")
         assert index.status_code == 200
         assert "text/html" in index.headers["content-type"]
@@ -188,11 +191,11 @@ async def test_create_app_serves_static_page_and_health_session_stubs(tmp_path: 
 
         session = await client.get("/api/session")
         assert session.status_code == 200
-        assert session.json() == {
-            "status": "ok",
-            "authenticated": False,
-            "csrf_token": None,
-        }
+        payload = session.json()
+        assert payload["status"] == "ok"
+        assert payload["authenticated"] is True
+        assert isinstance(payload["csrf_token"], str)
+        assert payload["csrf_token"]
 
         missing = await client.get("/api/missing")
         assert missing.status_code == 404
