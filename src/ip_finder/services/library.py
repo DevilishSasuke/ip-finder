@@ -34,6 +34,7 @@ from ip_finder.storage import (
     SiteEntry,
     SiteNotFoundError,
     SiteRepository,
+    SiteStatus,
     StorageError,
 )
 
@@ -130,6 +131,40 @@ class SiteSummary:
         return len(self.current_scan.warnings)
 
 
+@dataclass(frozen=True, slots=True)
+class SiteUrlCheck:
+    """Read-only validation result for a candidate site URL."""
+
+    normalized_url: str
+    site_key: str
+    exists: bool
+    existing_policy: SitePolicy | None
+
+
+@dataclass(frozen=True, slots=True)
+class SiteOverview:
+    """Compact read-only library row for tabs and lists."""
+
+    site_key: str
+    url: str
+    policy: SitePolicy
+    status: SiteStatus
+    last_scan_at: datetime | None
+    last_error: str | None
+    included_host_count: int
+    public_ip_count: int
+    warning_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class SiteDetails:
+    """Read-only details of one site: entry, latest completed scan and effective state."""
+
+    site: SiteEntry
+    latest_scan: ScanResult | None
+    current_scan: ScanResult | None
+
+
 class LibraryService:
     """Application service for persistent library management."""
 
@@ -168,6 +203,87 @@ class LibraryService:
         if self._database is None:
             self._database = open_database(self._db_path)
         return self._database
+
+    def _read_db(self) -> Database | None:
+        """Return a database handle for reads without creating a missing file."""
+        if self._database is not None:
+            return self._database
+        if str(self._db_path) != ":memory:" and not Path(self._db_path).exists():
+            return None
+        return self._db()
+
+    def check_site_url(self, url: str) -> SiteUrlCheck:
+        """Validate and normalize a candidate site URL without writing to the database."""
+        with collapser_context(
+            collapser=self._collapser,
+            config=self._config,
+            rules=self._rules,
+        ) as collapser:
+            site_key, normalized_url = normalize_site_target(url, collapser)
+        database = self._read_db()
+        existing: SiteEntry | None = None
+        if database is not None:
+            try:
+                existing = SiteRepository(database).get(site_key)
+            except StorageError as exc:
+                raise DatabaseError(str(exc)) from exc
+        return SiteUrlCheck(
+            normalized_url=normalized_url,
+            site_key=site_key,
+            exists=existing is not None,
+            existing_policy=None if existing is None else existing.policy,
+        )
+
+    def library_overview(self, *, policy: SitePolicy | None = None) -> tuple[SiteOverview, ...]:
+        """Return compact read-only rows for the library overview."""
+        database = self._read_db()
+        if database is None:
+            return ()
+        try:
+            sites = SiteRepository(database).list_sites(policy=policy)
+            scans = ScanRepository(database)
+            overviews: list[SiteOverview] = []
+            for site in sites:
+                current = scans.get_current(site.site_key)
+                summary = SiteSummary(site=site, current_scan=current, latest_scan=None)
+                overviews.append(
+                    SiteOverview(
+                        site_key=site.site_key,
+                        url=site.url,
+                        policy=site.policy,
+                        status=site.status,
+                        last_scan_at=site.last_scan_at,
+                        last_error=site.last_error,
+                        included_host_count=summary.included_host_count,
+                        public_ip_count=summary.public_ip_count,
+                        warning_count=summary.warning_count,
+                    )
+                )
+        except StorageError as exc:
+            raise DatabaseError(str(exc)) from exc
+        return tuple(overviews)
+
+    def site_details(self, site_key: str) -> SiteDetails:
+        """Return read-only details of one site, its latest completed scan and current state."""
+        with collapser_context(
+            collapser=self._collapser,
+            config=self._config,
+            rules=self._rules,
+        ) as collapser:
+            canonical = normalize_site_key(site_key, collapser)
+        database = self._read_db()
+        if database is None:
+            raise SiteDoesNotExistError(f"Site not found: {canonical}")
+        try:
+            site = SiteRepository(database).get(canonical)
+            if site is None:
+                raise SiteDoesNotExistError(f"Site not found: {canonical}")
+            scans = ScanRepository(database)
+            latest = scans.latest_history(canonical)
+            current = scans.get_current(canonical)
+        except StorageError as exc:
+            raise DatabaseError(str(exc)) from exc
+        return SiteDetails(site=site, latest_scan=latest, current_scan=current)
 
     def add_site(self, url: str, *, policy: SitePolicy = SitePolicy.PROXY) -> SiteEntry:
         with collapser_context(
