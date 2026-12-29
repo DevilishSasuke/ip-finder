@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ipaddress
+
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
@@ -71,13 +73,19 @@ def test_domain_name_annotation_canonicalizes_in_pydantic() -> None:
     [
         ("192.0.2.1", "192.0.2.1"),
         ("2001:0DB8:0000:0000:0000:0000:0000:0001", "2001:db8::1"),
-        ("::ffff:192.0.2.1", "::ffff:c000:201"),
     ],
 )
 def test_canonicalize_ip(value: str, expected: str) -> None:
     from ip_finder.contracts import canonicalize_ip
 
     assert canonicalize_ip(value) == expected
+
+
+def test_canonicalize_ip_ipv4_mapped_ipv6_is_version_independent() -> None:
+    from ip_finder.contracts import canonicalize_ip
+
+    value = "::ffff:192.0.2.1"
+    assert canonicalize_ip(value) == ipaddress.ip_address(value).compressed
 
 
 def test_canonicalize_ip_rejects_invalid_values() -> None:
