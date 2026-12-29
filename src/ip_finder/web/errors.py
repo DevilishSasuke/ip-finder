@@ -65,6 +65,14 @@ class UploadValidationError(WebRequestError):
     default_message = "Invalid upload."
 
 
+class InvalidJsonError(WebRequestError):
+    """Raised when a JSON request body is malformed or not an object."""
+
+    status_code = 400
+    code = "invalid_json"
+    default_message = "Request body must be a JSON object."
+
+
 def error_payload(code: str, message: str) -> dict[str, dict[str, str]]:
     """Return the unified, safe JSON error envelope."""
     return {"error": {"code": code, "message": message}}

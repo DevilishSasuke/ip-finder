@@ -6,9 +6,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ip_finder.config import AppConfig
 from ip_finder.paths import RuntimePaths, detect_runtime_paths
+
+if TYPE_CHECKING:
+    from ip_finder.web.jobs import BrowserJobQueue
 
 Clock = Callable[[], datetime]
 
@@ -26,7 +30,7 @@ class WebContext:
     config: AppConfig
     db_path: Path
     clock: Clock = utc_clock
-    queue: object | None = None
+    queue: BrowserJobQueue | None = None
 
     def now(self) -> datetime:
         return self.clock()
@@ -37,7 +41,7 @@ def default_web_context(
     config: AppConfig | None = None,
     db_path: Path | None = None,
     clock: Clock = utc_clock,
-    queue: object | None = None,
+    queue: BrowserJobQueue | None = None,
 ) -> WebContext:
     """Build a context from the active runtime layout and configuration."""
     paths = detect_runtime_paths()

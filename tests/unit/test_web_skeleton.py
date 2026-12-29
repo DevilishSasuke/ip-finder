@@ -128,6 +128,9 @@ import ip_finder.web
 import ip_finder.web.app
 import ip_finder.web.context
 import ip_finder.web.errors
+import ip_finder.web.events
+import ip_finder.web.jobs
+import ip_finder.web.requests
 import ip_finder.web.server
 import ip_finder.cli.app
 """
@@ -204,12 +207,22 @@ async def test_create_app_serves_static_page_and_health_session_stubs(tmp_path: 
         }
 
 
-def test_web_skeleton_has_no_mutating_routes(tmp_path: Path) -> None:
+def test_web_mutating_routes_are_limited_to_queue_endpoints(tmp_path: Path) -> None:
     app = create_app(_context(tmp_path))
+    mutating_routes: dict[str, set[str]] = {}
     for route in app.routes:
         methods = getattr(route, "methods", None)
-        if methods:
-            assert set(methods) <= {"GET", "HEAD"}
+        if not methods:
+            continue
+        extra_methods = set(methods) - {"GET", "HEAD"}
+        if extra_methods:
+            mutating_routes[getattr(route, "path", "")] = extra_methods
+    assert mutating_routes == {
+        "/api/queue/scan": {"POST"},
+        "/api/queue/interactive": {"POST"},
+        "/api/queue/refresh": {"POST"},
+        "/api/queue/jobs/{job_id}/cancel": {"POST"},
+    }
 
 
 def test_default_web_context_uses_active_runtime_paths(
