@@ -6,9 +6,9 @@ import tomllib
 from pathlib import Path
 from typing import Final, Literal
 
-from platformdirs import user_config_path
 from pydantic import Field, ValidationError, field_validator, model_validator
 
+from ip_finder import paths as runtime_paths
 from ip_finder.contracts import CaptureOptions, ContractModel, HttpsUrl, ProxyConfig, RuleId
 
 CONFIG_SCHEMA_VERSION: Final[Literal[1]] = 1
@@ -93,8 +93,8 @@ class AppConfig(ContractModel):
 
 
 def default_config_path() -> Path:
-    """Return the per-user configuration path used when --config is omitted."""
-    return Path(user_config_path("ip-finder", appauthor=False)) / "config.toml"
+    """Return the configuration path used when --config is omitted."""
+    return runtime_paths.default_config_path()
 
 
 def _format_validation_error(exc: ValidationError) -> str:

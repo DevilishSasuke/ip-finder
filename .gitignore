@@ -40,6 +40,10 @@ Desktop.ini
 !.env.example
 *.local.toml
 
+# Portable runtime marker and data
+.portable
+portable/data/
+
 # Local runtime data: SQLite databases, browser profiles, generated output
 *.db
 *.db-journal

@@ -102,8 +102,9 @@
 Направление зависимостей:
 
 ```text
-cli -> services -> {core, storage, exporters, reporters} -> contracts
-              \-> config, загрузка rulesets
+cli | web -> services -> {core, storage, exporters, reporters} -> contracts
+                    \-> config, paths, загрузка rulesets
+paths -> (только stdlib и внешние библиотеки; leaf)
 ```
 
 - `contracts/` — канонические Pydantic-модели, enum'ы, коды предупреждений и
@@ -126,8 +127,13 @@ cli -> services -> {core, storage, exporters, reporters} -> contracts
 - `rulesets/` — только версионируемые данные правил (трекеры, категории,
   исключения схлопывания, CDN, снимок PSL). Обновление списков не является правкой
   `core/`.
-- `config.py` — загрузка и валидация TOML-конфига, импортирует только `contracts`;
-  им пользуются `services` и `cli`.
+- `paths.py` — независимый leaf-модуль выбора системного/portable режима
+  (`IP_FINDER_HOME`, маркер `.portable` в текущей директории), runtime-путей
+  `data/`, каталогов, portable-окружения Playwright/tempfile и безопасной очистки
+  `data/tmp`. Не импортирует другие модули `ip_finder`; им пользуются `config`,
+  `services`, `cli` и будущий `web`.
+- `config.py` — загрузка и валидация TOML-конфига, импортирует `contracts` и
+  `paths`; им пользуются `services` и `cli`.
 
 Границы проверяются `import-linter` (конфигурация в `pyproject.toml`) и тестом
 `tests/unit/test_architecture.py`; для CLI запрещены прямые импорты доменных
@@ -246,15 +252,23 @@ py -3.11 -m venv .venv
 9. **Бенчмарк** — `benchmarks.yaml`, команда `benchmark`, терминальная сводка,
    HTML и `benchmark-summary.json`. Финальный живой прогон на приёмке этапа.
 10. **Стабилизация и выпуск** — обработка ошибок, IDN, IPv6-only, документация.
+11. **Portable-раскладка и единые пути** — leaf `paths.py`, `IP_FINDER_HOME` /
+    маркер `.portable` / системный fallback, `data/`-раскладка, окружение
+    Playwright/tempfile, безопасная очистка `data/tmp`, контракт import-linter.
 
-Текущий статус: **Этапы 1–10 завершены**; версия `0.1.0`. `core/` не менялся;
-`contracts/` обновлён до v2 с разрешения пользователя и повторно заморожен.
-Реализованы SQLite-миграция v2 (политики сайтов, курсоры по политике, снимки
-эффективных правил), политики в библиотеке и CLI (`add --policy`, `set-policy`,
-`list --policy`), перенос списка сайтов JSON (`export-library`/`import-library`),
-`backup`/`restore`, экспортёры `clash`/`keenetic_bat`/`plain`, команда `export`
-с режимами `all`/`diff`, раскладками `split`/`combined`, разрешением пересечений
-политик и sidecar `.removed.txt`, отчёты (`report`), бенчмарк (`benchmark`) и
-финальная стабилизация (ошибки CLI, IDN, IPv6-only, упаковка, документация).
-Живой скан `github.com` прошёл успешно; синхронный Playwright перенесён в
-`asyncio.to_thread`. Этап 10 ожидает подтверждения пользователя на коммит.
+Текущий статус: **Этапы 1–10 завершены и выпущены как `v0.1.0`; Этап 11
+реализован и ожидает подтверждения на коммит**. `core/` не менялся; `contracts/`
+обновлён до v2 с разрешения пользователя и повторно заморожен, схема SQLite не
+менялась. Реализованы SQLite-миграция v2 (политики сайтов, курсоры по политике,
+снимки эффективных правил), политики в библиотеке и CLI (`add --policy`,
+`set-policy`, `list --policy`), перенос списка сайтов JSON
+(`export-library`/`import-library`), `backup`/`restore`, экспортёры
+`clash`/`keenetic_bat`/`plain`, команда `export` с режимами `all`/`diff`,
+раскладками `split`/`combined`, разрешением пересечений политик и sidecar
+`.removed.txt`, отчёты (`report`), бенчмарк (`benchmark`) и финальная
+стабилизация (ошибки CLI, IDN, IPv6-only, упаковка, документация). В Этапе 11
+добавлен portable-режим с `paths.py`: приоритет `IP_FINDER_HOME` → маркер
+`.portable` в текущей рабочей директории → системный режим; данные portable
+лежат в `<root>/data/`; CLI применяет окружение до Playwright/tempfile и
+выполняет best-effort очистку устаревшего `data/tmp` без перехода по
+symlink/reparse point.

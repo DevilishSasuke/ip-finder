@@ -9,8 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from platformdirs import user_data_path
-
+from ip_finder import paths as runtime_paths
 from ip_finder.config import AppConfig
 from ip_finder.contracts import ExportDisposition, RulesBundle, ScanResult, SitePolicy
 from ip_finder.core import (
@@ -40,8 +39,8 @@ from ip_finder.storage import (
 
 
 def default_database_path() -> Path:
-    """Return the per-user default SQLite database path."""
-    return Path(user_data_path("ip-finder", appauthor=False)) / "ip-finder.db"
+    """Return the default SQLite database path for the current runtime mode."""
+    return runtime_paths.default_database_path()
 
 
 def _utc_now() -> datetime:

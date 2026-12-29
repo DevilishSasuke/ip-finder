@@ -28,8 +28,9 @@ def test_import_boundaries_are_respected() -> None:
         "Core, storage, exporters and reporters are independent KEPT",
         "CLI must not import domain layers directly KEPT",
         "Domain layers depend only on contracts KEPT",
-        "Config depends only on contracts KEPT",
+        "Config depends only on contracts and paths KEPT",
         "Ruleset data package has no ip_finder imports KEPT",
+        "Paths is an independent leaf module KEPT",
     ):
         assert expected in output
     assert "0 broken" in output

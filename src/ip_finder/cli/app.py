@@ -12,6 +12,7 @@ from rich.console import Console
 from rich.table import Table
 
 from ip_finder import __version__
+from ip_finder import paths as runtime_paths
 from ip_finder.config import AppConfig, ConfigError, load_config
 from ip_finder.contracts import (
     ExportDisposition,
@@ -111,6 +112,10 @@ def root(
 ) -> None:
     """Collect domains, IPs and CIDRs for split-tunnel routing."""
     del version
+    try:
+        runtime_paths.prepare_runtime()
+    except OSError as exc:
+        _fail(f"Cannot prepare runtime directories: {exc}")
     try:
         loaded = load_config(config)
     except ConfigError as exc:
