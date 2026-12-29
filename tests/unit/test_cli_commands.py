@@ -277,6 +277,7 @@ def test_cli_scan_missing_chromium_error_is_clean(
     failed_text = _text(failed)
     assert "Scan failed" in failed_text
     assert "Executable doesn't exist" in failed_text
+    assert "ip-finder install-browser" in failed_text
     assert "Traceback" not in failed_text
 
     listed = _invoke(db_path, "list")

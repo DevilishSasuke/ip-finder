@@ -39,6 +39,10 @@ class BackupError(ServiceError):
     """Raised when a SQLite backup or restore cannot be completed safely."""
 
 
+class BrowserInstallError(ServiceError):
+    """Raised when the Playwright browser installer cannot be started."""
+
+
 class ScanError(ServiceError):
     """Raised when a browser capture or enrichment scan fails."""
 

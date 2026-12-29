@@ -26,6 +26,7 @@ from ip_finder.core import (
     capture_scan,
     enrich_scan_result,
 )
+from ip_finder.services.browser import with_browser_install_hint
 from ip_finder.services.database import open_database
 from ip_finder.services.errors import (
     DatabaseError,
@@ -201,7 +202,8 @@ class ScanService:
                     raise DatabaseError(str(exc)) from exc
                 except Exception as exc:
                     self._mark_error(database, canonical_key, exc)
-                    raise ScanError(f"Scan failed for {canonical_key}: {exc}") from exc
+                    message = with_browser_install_hint(str(exc).strip() or type(exc).__name__)
+                    raise ScanError(f"Scan failed for {canonical_key}: {message}") from exc
 
             try:
                 with database.transaction():

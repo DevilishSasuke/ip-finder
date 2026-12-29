@@ -56,6 +56,7 @@ from ip_finder.core import (
 )
 from ip_finder.reporters import build_benchmark_terminal_tree, render_benchmark_html
 from ip_finder.services.atomic import AtomicWriteError, atomic_write_many
+from ip_finder.services.browser import with_browser_install_hint
 from ip_finder.services.errors import (
     BenchmarkLoadError,
     BenchmarkOutputError,
@@ -145,7 +146,7 @@ def resolve_benchmark_output_paths(output: str | Path) -> tuple[Path, Path]:
 
 
 def _error_from_exception(exc: Exception) -> BenchmarkErrorRecord:
-    message = str(exc).strip() or type(exc).__name__
+    message = with_browser_install_hint(str(exc).strip() or type(exc).__name__)
     if isinstance(exc, (NavigationTimeoutError, TimeoutError, httpx.TimeoutException)):
         code = BenchmarkErrorCode.NAVIGATION_TIMEOUT
     elif isinstance(exc, (NavigationError, httpx.HTTPError, ConnectionError, OSError)):

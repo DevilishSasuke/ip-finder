@@ -28,9 +28,11 @@ from ip_finder.contracts import (
 )
 from ip_finder.services.backup import backup_database, restore_database
 from ip_finder.services.benchmark import BenchmarkService, load_benchmark_spec
+from ip_finder.services.browser import install_browser
 from ip_finder.services.errors import (
     BenchmarkLoadError,
     BenchmarkOutputError,
+    BrowserInstallError,
     ExportValidationError,
     ReportError,
     ReportValidationError,
@@ -170,6 +172,23 @@ def _print_scan_summary(scan: ScanResult, *, label: str, verbose: bool) -> None:
         typer.echo(f"Rulesets: {scan.ruleset_version}")
     for warning in scan.warnings:
         typer.echo(_format_scan_warning(warning))
+
+
+@app.command("install-browser")
+def install_browser_command(context: typer.Context) -> None:
+    """Install Playwright Chromium into the active runtime browser location."""
+    _state(context)
+    try:
+        exit_code = install_browser()
+    except BrowserInstallError as exc:
+        _fail(str(exc))
+    if exit_code != 0:
+        typer.echo(
+            f"Error: Chromium installation failed with exit code {exit_code}.",
+            err=True,
+        )
+        raise typer.Exit(code=exit_code)
+    typer.echo("Chromium installation completed.")
 
 
 @app.command("add")
