@@ -24,9 +24,10 @@ def test_import_boundaries_are_respected() -> None:
     output = f"{completed.stdout}\n{completed.stderr}"
     assert completed.returncode == 0, output
     for expected in (
-        "Layers: cli -> services -> domain layers -> contracts KEPT",
+        "Layers: cli | web -> services -> domain layers -> contracts KEPT",
         "Core, storage, exporters and reporters are independent KEPT",
         "CLI must not import domain layers directly KEPT",
+        "Web must not import CLI or domain layers KEPT",
         "Domain layers depend only on contracts KEPT",
         "Config depends only on contracts and paths KEPT",
         "Ruleset data package has no ip_finder imports KEPT",

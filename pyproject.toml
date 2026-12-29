@@ -23,7 +23,15 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+web = [
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.30,<1",
+    "python-multipart>=0.0.9,<1",
+]
 dev = [
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.30,<1",
+    "python-multipart>=0.0.9,<1",
     "pytest>=8.1,<10",
     "pytest-asyncio>=0.23,<2",
     "respx>=0.21,<1",
@@ -73,13 +81,16 @@ root_package = "ip_finder"
 include_external_packages = false
 
 [[tool.importlinter.contracts]]
-name = "Layers: cli -> services -> domain layers -> contracts"
+name = "Layers: cli | web -> services -> domain layers -> contracts"
 type = "layers"
 layers = [
-    "ip_finder.cli",
+    "ip_finder.cli | ip_finder.web",
     "ip_finder.services",
     "ip_finder.core | ip_finder.storage | ip_finder.exporters | ip_finder.reporters",
     "ip_finder.contracts",
+]
+ignored_imports = [
+    "ip_finder.cli.app -> ip_finder.web.*",
 ]
 
 [[tool.importlinter.contracts]]
@@ -106,6 +117,20 @@ forbidden_modules = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "Web must not import CLI or domain layers"
+type = "forbidden"
+allow_indirect_imports = true
+source_modules = ["ip_finder.web"]
+forbidden_modules = [
+    "ip_finder.cli",
+    "ip_finder.core",
+    "ip_finder.storage",
+    "ip_finder.exporters",
+    "ip_finder.reporters",
+    "ip_finder.rulesets",
+]
+
+[[tool.importlinter.contracts]]
 name = "Domain layers depend only on contracts"
 type = "forbidden"
 source_modules = [
@@ -120,6 +145,7 @@ forbidden_modules = [
     "ip_finder.rulesets",
     "ip_finder.services",
     "ip_finder.cli",
+    "ip_finder.web",
 ]
 
 [[tool.importlinter.contracts]]
@@ -134,6 +160,7 @@ forbidden_modules = [
     "ip_finder.rulesets",
     "ip_finder.services",
     "ip_finder.cli",
+    "ip_finder.web",
 ]
 
 [[tool.importlinter.contracts]]
@@ -150,6 +177,7 @@ forbidden_modules = [
     "ip_finder.config",
     "ip_finder.services",
     "ip_finder.cli",
+    "ip_finder.web",
 ]
 
 [[tool.importlinter.contracts]]
@@ -166,4 +194,5 @@ forbidden_modules = [
     "ip_finder.rulesets",
     "ip_finder.services",
     "ip_finder.cli",
+    "ip_finder.web",
 ]

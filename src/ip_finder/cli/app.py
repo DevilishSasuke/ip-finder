@@ -640,6 +640,40 @@ def benchmark_command(
         raise typer.Exit(code=1)
 
 
+@app.command("web")
+def web_command(
+    context: typer.Context,
+    host: Annotated[
+        str,
+        typer.Option("--host", help="Bind host for the local web server."),
+    ] = "127.0.0.1",
+    port: Annotated[
+        int,
+        typer.Option("--port", help="Bind port for the local web server."),
+    ] = 8765,
+    no_browser: Annotated[
+        bool,
+        typer.Option("--no-browser", help="Do not open the browser automatically."),
+    ] = False,
+) -> None:
+    """Start the optional local web interface."""
+    state = _state(context)
+    from ip_finder.web.context import default_web_context
+    from ip_finder.web.errors import WebError
+    from ip_finder.web.server import run_web
+
+    try:
+        web_context = default_web_context(config=state.config, db_path=state.db_path)
+        run_web(
+            web_context,
+            host=host,
+            port=port,
+            open_browser=not no_browser,
+        )
+    except WebError as exc:
+        _fail(str(exc))
+
+
 def main() -> None:
     """Run the ip-finder CLI."""
     app()
