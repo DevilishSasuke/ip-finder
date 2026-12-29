@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
+import json
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from uuid import UUID, uuid4
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from ip_finder.config import AppConfig
 from ip_finder.contracts import (
@@ -89,6 +91,7 @@ class _PolicyDiff:
     removed: tuple[RuleItem, ...]
     previous_export_id: UUID | None
     first_diff: bool
+    previous_items: tuple[RuleItem, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +117,42 @@ class ExportResult:
     written_paths: tuple[Path, ...]
     removed: tuple[RuleItem, ...]
     warnings: tuple[ExportWarning, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ExportPreview:
+    """Read-only in-memory export artifacts and stable source-state fingerprint."""
+
+    artifacts: tuple[ExportArtifact, ...]
+    warnings: tuple[ExportWarning, ...]
+    removed: tuple[RuleItem, ...]
+    fingerprint: str
+
+
+@dataclass(frozen=True, slots=True)
+class _PlannedPolicy:
+    policy: SitePolicy
+    artifacts: tuple[ExportArtifact, ...]
+    removed_artifact: ExportArtifact | None
+    effective_items: tuple[RuleItem, ...]
+    previous_export_id: UUID | None
+    item_count: int
+    removed_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class _ExportPlan:
+    exporter: str
+    mode: ExportMode
+    options: ExportOptions
+    sites: tuple[str, ...]
+    bundles: tuple[ExportBundle, ...]
+    policies: tuple[_PlannedPolicy, ...]
+    artifacts: tuple[ExportArtifact, ...]
+    removed: tuple[RuleItem, ...]
+    warnings: tuple[ExportWarning, ...]
+    fingerprint: str
+    generated_at: datetime
 
 
 def _merge_warnings(*groups: Iterable[ExportWarning]) -> tuple[ExportWarning, ...]:
@@ -524,6 +563,7 @@ def _compute_payload(
         removed=result.removed,
         previous_export_id=previous_id,
         first_diff=False,
+        previous_items=previous_items,
     )
 
 
@@ -587,6 +627,99 @@ def _removed_sidecar(
     )
 
 
+def _stable_json(data: object) -> str:
+    return json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _model_json(model: BaseModel) -> object:
+    return model.model_dump(mode="json")
+
+
+def _bundle_fingerprint_payload(bundle: ExportBundle) -> dict[str, object]:
+    data = bundle.model_dump(mode="json")
+    data.pop("generated_at", None)
+    return data
+
+
+def _plan_fingerprint(
+    *,
+    exporter: str,
+    mode: ExportMode,
+    options: ExportOptions,
+    proxy_group: str,
+    policy_entries: dict[SitePolicy, tuple[SiteEntry, ...]],
+    concrete_policies: tuple[SitePolicy, ...],
+    cursor_sites: tuple[str, ...],
+    scans: dict[str, ScanResult | None],
+    diffs: dict[SitePolicy, _PolicyDiff],
+    bundles: tuple[ExportBundle, ...],
+    artifacts: tuple[ExportArtifact, ...],
+    removed: tuple[RuleItem, ...],
+    warnings: tuple[ExportWarning, ...],
+) -> str:
+    used_site_keys = sorted(
+        {
+            entry.site_key
+            for concrete in concrete_policies
+            for entry in policy_entries.get(concrete, ())
+        }
+    )
+    scan_rows: list[dict[str, object]] = []
+    for key in used_site_keys:
+        scan = scans.get(key)
+        scan_rows.append({"site_key": key, "scan": None if scan is None else _model_json(scan)})
+    payload: dict[str, object] = {
+        "version": 1,
+        "exporter": exporter,
+        "mode": mode.value,
+        "options": _model_json(options),
+        "proxy_group": proxy_group,
+        "policies": [
+            {
+                "policy": concrete.value,
+                "sites": [entry.site_key for entry in policy_entries.get(concrete, ())],
+                "previous_export_id": (
+                    None
+                    if diffs[concrete].previous_export_id is None
+                    else str(diffs[concrete].previous_export_id)
+                ),
+                "previous_items": [_model_json(item) for item in diffs[concrete].previous_items],
+            }
+            for concrete in concrete_policies
+        ],
+        "cursor_sites": list(cursor_sites),
+        "scans": scan_rows,
+        "bundles": [_bundle_fingerprint_payload(bundle) for bundle in bundles],
+        "artifacts": [
+            {"relative_name": artifact.relative_name, "content": artifact.content}
+            for artifact in artifacts
+        ],
+        "removed": [_model_json(item) for item in removed],
+        "warnings": [_model_json(warning) for warning in warnings],
+    }
+    return hashlib.sha256(_stable_json(payload).encode("utf-8")).hexdigest()
+
+
+def _flatten_planned_artifacts(
+    policies: Iterable[_PlannedPolicy],
+) -> tuple[ExportArtifact, ...]:
+    flattened: list[ExportArtifact] = []
+    seen: dict[str, ExportArtifact] = {}
+    for planned in policies:
+        artifacts = list(planned.artifacts)
+        if planned.removed_artifact is not None:
+            artifacts.append(planned.removed_artifact)
+        for artifact in artifacts:
+            existing = seen.get(artifact.relative_name)
+            if existing is not None:
+                if existing.content != artifact.content:
+                    raise ExportError(f"Duplicate export artifact path: {artifact.relative_name}")
+                continue
+            seen[artifact.relative_name] = artifact
+            flattened.append(artifact)
+    return tuple(flattened)
+
+
 class ExportService:
     """Build ExportBundles, render files, diff snapshots and advance cursors."""
 
@@ -624,6 +757,14 @@ class ExportService:
             self._database = open_database(self._db_path)
         return self._database
 
+    def _read_db(self) -> Database | None:
+        """Return a database handle for previews without creating a missing file."""
+        if self._database is not None:
+            return self._database
+        if str(self._db_path) != ":memory:" and not Path(self._db_path).exists():
+            return None
+        return self._db()
+
     def _normalize_requested_sites(self, sites: Iterable[str]) -> tuple[str, ...]:
         requested = tuple(sites)
         if not requested:
@@ -659,10 +800,9 @@ class ExportService:
         except ValidationError as exc:
             raise ExportValidationError(f"Invalid export options: {exc}") from exc
 
-    def export(
+    def preview_export(
         self,
         *,
-        output_dir: str | Path,
         exporter: str = "clash",
         mode: ExportMode = ExportMode.ALL,
         policy: ExportPolicy = ExportPolicy.PROXY,
@@ -673,7 +813,43 @@ class ExportService:
         force_shared_cdn: bool = False,
         proxy_group: str | None = None,
         sites: Iterable[str] = (),
-    ) -> ExportResult:
+    ) -> ExportPreview:
+        """Render an export preview without writing files or mutating the database."""
+        plan = self._plan_export(
+            exporter=exporter,
+            mode=mode,
+            policy=policy,
+            layout=layout,
+            overlap=overlap,
+            include_passive=include_passive,
+            include_bgp_prefixes=include_bgp_prefixes,
+            force_shared_cdn=force_shared_cdn,
+            proxy_group=proxy_group,
+            sites=sites,
+            create_database=False,
+        )
+        return ExportPreview(
+            artifacts=plan.artifacts,
+            warnings=plan.warnings,
+            removed=plan.removed,
+            fingerprint=plan.fingerprint,
+        )
+
+    def _plan_export(
+        self,
+        *,
+        exporter: str,
+        mode: ExportMode,
+        policy: ExportPolicy,
+        layout: ExportLayout,
+        overlap: OverlapStrategy,
+        include_passive: bool,
+        include_bgp_prefixes: bool,
+        force_shared_cdn: bool,
+        proxy_group: str | None,
+        sites: Iterable[str],
+        create_database: bool,
+    ) -> _ExportPlan:
         options = self._build_options(
             mode=mode,
             policy=policy,
@@ -696,7 +872,9 @@ class ExportService:
         )
 
         requested_keys = self._normalize_requested_sites(sites)
-        database = self._db()
+        database = self._db() if create_database else self._read_db()
+        if database is None:
+            raise ExportError("No library sites selected for export")
         try:
             all_entries = {entry.site_key: entry for entry in SiteRepository(database).list_sites()}
             if requested_keys:
@@ -766,13 +944,12 @@ class ExportService:
                 for concrete in concrete_policies
             }
             generated_at = self._now()
-            output_path = Path(output_dir)
-            writes: dict[str | Path, bytes] = {}
-            effective_snapshots: dict[UUID, tuple[RuleItem, ...]]
             bundles: tuple[ExportBundle, ...]
+            policies_out: tuple[_PlannedPolicy, ...]
+            final_warnings: tuple[ExportWarning, ...]
 
             if options.layout is ExportLayout.COMBINED:
-                bundle, policies_out, effective_snapshots, final_warnings = self._assemble_combined(
+                bundle, policies_out, final_warnings = self._assemble_combined(
                     renderer=renderer,
                     options=options,
                     mode=mode,
@@ -781,14 +958,11 @@ class ExportService:
                     overlap_warnings=overlap_warnings,
                     proxy_group=resolved_group,
                     generated_at=generated_at,
-                    output_path=output_path,
-                    writes=writes,
                 )
                 bundles = (bundle,)
             else:
                 bundles_list: list[ExportBundle] = []
-                policies_list: list[ExportedPolicy] = []
-                effective_snapshots = {}
+                policies_list: list[_PlannedPolicy] = []
                 for concrete in concrete_policies:
                     diff = diffs[concrete]
                     extra_warnings: list[ExportWarning] = []
@@ -840,74 +1014,157 @@ class ExportService:
                         }
                     )
                     sidecar = _removed_sidecar(artifacts[0], final_bundle.removed)
-                    self._collect_write(writes, output_path, artifacts, sidecar)
-                    manifest = ExportManifest(
-                        export_id=uuid4(),
-                        mode=mode,
-                        exporter=renderer.name,
-                        policy=concrete,
-                        sites=cursor_sites,
-                        options=options,
-                        previous_export_id=diff.previous_export_id,
-                        exported_at=generated_at,
-                        artifacts=tuple(a.relative_name for a in artifacts),
-                        removed_artifact=(None if sidecar is None else sidecar.relative_name),
-                        item_count=len(final_bundle.items),
-                        removed_count=len(final_bundle.removed),
-                    )
                     bundles_list.append(final_bundle)
                     policies_list.append(
-                        ExportedPolicy(
+                        _PlannedPolicy(
                             policy=concrete,
-                            manifest=manifest,
                             artifacts=artifacts,
                             removed_artifact=sidecar,
+                            effective_items=diff.build.items,
+                            previous_export_id=diff.previous_export_id,
+                            item_count=len(final_bundle.items),
+                            removed_count=len(final_bundle.removed),
                         )
                     )
-                    effective_snapshots[manifest.export_id] = diff.build.items
                 bundles = tuple(bundles_list)
                 policies_out = tuple(policies_list)
                 final_warnings = _merge_warnings(*(bundle.warnings for bundle in bundles))
 
-            try:
-                written = atomic_write_many(writes)
-            except AtomicWriteError as exc:
-                raise ExportError(str(exc)) from exc
-
-            try:
-                with database.transaction():
-                    for exported in policies_out:
-                        repository.save_manifest(exported.manifest)
-                        repository.save_rule_snapshot(
-                            exported.manifest.export_id,
-                            effective_snapshots[exported.manifest.export_id],
-                        )
-                        repository.set_cursor(
-                            renderer.name,
-                            exported.manifest.sites,
-                            exported.manifest.export_id,
-                            policy=exported.policy,
-                            updated_at=generated_at,
-                        )
-            except StorageError as exc:
-                raise DatabaseError(str(exc)) from exc
-
+            artifacts_out = _flatten_planned_artifacts(policies_out)
             removed_unique: dict[str, RuleItem] = {
                 item.key: item for bundle in bundles for item in bundle.removed
             }
-            return ExportResult(
+            removed_out = _sorted_items(removed_unique.values())
+            fingerprint = _plan_fingerprint(
                 exporter=renderer.name,
-                output_dir=output_path,
                 mode=mode,
                 options=options,
+                proxy_group=resolved_group,
+                policy_entries=policy_entries,
+                concrete_policies=concrete_policies,
+                cursor_sites=cursor_sites,
+                scans=scans,
+                diffs=diffs,
+                bundles=bundles,
+                artifacts=artifacts_out,
+                removed=removed_out,
+                warnings=final_warnings,
+            )
+            return _ExportPlan(
+                exporter=renderer.name,
+                mode=mode,
+                options=options,
+                sites=cursor_sites,
                 bundles=bundles,
                 policies=policies_out,
-                written_paths=written,
-                removed=_sorted_items(removed_unique.values()),
+                artifacts=artifacts_out,
+                removed=removed_out,
                 warnings=final_warnings,
+                fingerprint=fingerprint,
+                generated_at=generated_at,
             )
         except StorageError as exc:
             raise DatabaseError(str(exc)) from exc
+
+    def export(
+        self,
+        *,
+        output_dir: str | Path,
+        exporter: str = "clash",
+        mode: ExportMode = ExportMode.ALL,
+        policy: ExportPolicy = ExportPolicy.PROXY,
+        layout: ExportLayout = ExportLayout.SPLIT,
+        overlap: OverlapStrategy = OverlapStrategy.WARN,
+        include_passive: bool = False,
+        include_bgp_prefixes: bool = False,
+        force_shared_cdn: bool = False,
+        proxy_group: str | None = None,
+        sites: Iterable[str] = (),
+    ) -> ExportResult:
+        plan = self._plan_export(
+            exporter=exporter,
+            mode=mode,
+            policy=policy,
+            layout=layout,
+            overlap=overlap,
+            include_passive=include_passive,
+            include_bgp_prefixes=include_bgp_prefixes,
+            force_shared_cdn=force_shared_cdn,
+            proxy_group=proxy_group,
+            sites=sites,
+            create_database=True,
+        )
+        output_path = Path(output_dir)
+        writes: dict[str | Path, bytes] = {}
+        self._collect_write(writes, output_path, plan.artifacts, None)
+
+        try:
+            written = atomic_write_many(writes)
+        except AtomicWriteError as exc:
+            raise ExportError(str(exc)) from exc
+
+        database = self._db()
+        repository = ExportRepository(database)
+        policies_out: list[ExportedPolicy] = []
+        effective_snapshots: dict[UUID, tuple[RuleItem, ...]] = {}
+        for planned in plan.policies:
+            manifest = ExportManifest(
+                export_id=uuid4(),
+                mode=plan.mode,
+                exporter=plan.exporter,
+                policy=planned.policy,
+                sites=plan.sites,
+                options=plan.options,
+                previous_export_id=planned.previous_export_id,
+                exported_at=plan.generated_at,
+                artifacts=tuple(artifact.relative_name for artifact in planned.artifacts),
+                removed_artifact=(
+                    None
+                    if planned.removed_artifact is None
+                    else planned.removed_artifact.relative_name
+                ),
+                item_count=planned.item_count,
+                removed_count=planned.removed_count,
+            )
+            policies_out.append(
+                ExportedPolicy(
+                    policy=planned.policy,
+                    manifest=manifest,
+                    artifacts=planned.artifacts,
+                    removed_artifact=planned.removed_artifact,
+                )
+            )
+            effective_snapshots[manifest.export_id] = planned.effective_items
+
+        try:
+            with database.transaction():
+                for exported in policies_out:
+                    repository.save_manifest(exported.manifest)
+                    repository.save_rule_snapshot(
+                        exported.manifest.export_id,
+                        effective_snapshots[exported.manifest.export_id],
+                    )
+                    repository.set_cursor(
+                        plan.exporter,
+                        exported.manifest.sites,
+                        exported.manifest.export_id,
+                        policy=exported.policy,
+                        updated_at=plan.generated_at,
+                    )
+        except StorageError as exc:
+            raise DatabaseError(str(exc)) from exc
+
+        return ExportResult(
+            exporter=plan.exporter,
+            output_dir=output_path,
+            mode=plan.mode,
+            options=plan.options,
+            bundles=plan.bundles,
+            policies=tuple(policies_out),
+            written_paths=written,
+            removed=plan.removed,
+            warnings=plan.warnings,
+        )
 
     def _render_bundle(
         self,
@@ -948,12 +1205,9 @@ class ExportService:
         overlap_warnings: tuple[ExportWarning, ...],
         proxy_group: str,
         generated_at: datetime,
-        output_path: Path,
-        writes: dict[str | Path, bytes],
     ) -> tuple[
         ExportBundle,
-        tuple[ExportedPolicy, ...],
-        dict[UUID, tuple[RuleItem, ...]],
+        tuple[_PlannedPolicy, ...],
         tuple[ExportWarning, ...],
     ]:
         proxy_diff = diffs[SitePolicy.PROXY]
@@ -1029,33 +1283,17 @@ class ExportService:
             rendered.artifacts[0],
             final_bundle.removed,
         )
-        self._collect_write(writes, output_path, rendered.artifacts, sidecar)
         artifacts_tuple = rendered.artifacts
         policies = tuple(
-            ExportedPolicy(
+            _PlannedPolicy(
                 policy=diff.policy,
-                manifest=ExportManifest(
-                    export_id=uuid4(),
-                    mode=mode,
-                    exporter=renderer.name,
-                    policy=diff.policy,
-                    sites=cursor_sites,
-                    options=options,
-                    previous_export_id=diff.previous_export_id,
-                    exported_at=generated_at,
-                    artifacts=tuple(a.relative_name for a in artifacts_tuple),
-                    removed_artifact=(None if sidecar is None else sidecar.relative_name),
-                    item_count=sum(1 for item in final_bundle.items if item.action is diff.policy),
-                    removed_count=sum(
-                        1 for item in final_bundle.removed if item.action is diff.policy
-                    ),
-                ),
                 artifacts=artifacts_tuple,
                 removed_artifact=sidecar,
+                effective_items=diff.build.items,
+                previous_export_id=diff.previous_export_id,
+                item_count=sum(1 for item in final_bundle.items if item.action is diff.policy),
+                removed_count=sum(1 for item in final_bundle.removed if item.action is diff.policy),
             )
             for diff in (proxy_diff, direct_diff)
         )
-        snapshots = {
-            exported.manifest.export_id: diffs[exported.policy].build.items for exported in policies
-        }
-        return final_bundle, policies, snapshots, final_bundle.warnings
+        return final_bundle, policies, final_bundle.warnings
