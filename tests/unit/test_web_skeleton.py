@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import tomllib
@@ -36,8 +37,15 @@ FIXED_NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 runner = CliRunner()
 
 
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+
+
 def _text(result: Result) -> str:
     return result.output + str(getattr(result, "stderr", "") or "")
+
+
+def _strip_ansi(text: str) -> str:
+    return _ANSI_ESCAPE_RE.sub("", text)
 
 
 def _write_config(path: Path) -> Path:
@@ -282,7 +290,7 @@ def test_cli_web_default_flags_and_overrides(
 
     help_result = runner.invoke(app, ["web", "--help"])
     assert help_result.exit_code == 0, _text(help_result)
-    help_text = _text(help_result)
+    help_text = _strip_ansi(_text(help_result))
     for flag in ("--host", "--port", "--no-browser"):
         assert flag in help_text
 
