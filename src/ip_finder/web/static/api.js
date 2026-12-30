@@ -163,3 +163,106 @@ export function enqueueRefresh(siteKeys) {
 export function cancelJob(jobId) {
   return request(`/api/queue/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST" });
 }
+
+export function previewExport(payload) {
+  return request("/api/export/preview", { method: "POST", json: payload });
+}
+
+export function commitExport(payload) {
+  return request("/api/export/commit", { method: "POST", json: payload });
+}
+
+export function getConfig() {
+  return request("/api/config");
+}
+
+export function getBenchmark() {
+  return request("/api/benchmark");
+}
+
+export function runBenchmark() {
+  return request("/api/benchmark", { method: "POST" });
+}
+
+async function requestForm(path, formData, allowRetry = true) {
+  if (!csrfToken) {
+    await initializeSession();
+  }
+  let response;
+  try {
+    response = await fetch(path, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "X-CSRF-Token": csrfToken,
+      },
+      body: formData,
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+  } catch {
+    throw new ApiError(0, "network_error", "Unable to reach the local server.");
+  }
+  if (!response.ok) {
+    const details = await readError(response);
+    if (response.status === 403 && details.code === "invalid_csrf" && allowRetry) {
+      await initializeSession({ force: true });
+      return requestForm(path, formData, false);
+    }
+    throw new ApiError(response.status, details.code, details.message);
+  }
+  if (isJsonResponse(response)) {
+    return response.json();
+  }
+  return response.text();
+}
+
+export function importLibrary(file) {
+  const formData = new FormData();
+  formData.append("file", file);
+  return requestForm("/api/library/import", formData);
+}
+
+export function restoreDatabase(file, { force = false } = {}) {
+  const formData = new FormData();
+  if (force) {
+    formData.append("force", "true");
+  }
+  formData.append("file", file);
+  return requestForm("/api/restore", formData);
+}
+
+export async function downloadBlob(path) {
+  let response;
+  try {
+    response = await fetch(path, {
+      method: "GET",
+      headers: { Accept: "*/*" },
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+  } catch {
+    throw new ApiError(0, "network_error", "Unable to reach the local server.");
+  }
+  if (!response.ok) {
+    const details = await readError(response);
+    throw new ApiError(response.status, details.code, details.message);
+  }
+  return response.blob();
+}
+
+export function libraryExportUrl() {
+  return "/api/library/export";
+}
+
+export function backupUrl() {
+  return "/api/backup";
+}
+
+export function benchmarkReportUrl() {
+  return "/api/benchmark/report";
+}
+
+export function benchmarkSummaryUrl() {
+  return "/api/benchmark/summary";
+}

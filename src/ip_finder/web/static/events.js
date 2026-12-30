@@ -70,6 +70,8 @@ export function connectEventStream(handlers = {}) {
     dispatch("queue.updated", handlers.onQueue);
     dispatch("job.updated", handlers.onJob);
     dispatch("site.updated", handlers.onSiteUpdated);
+    dispatch("benchmark.progress", handlers.onBenchmarkProgress);
+    dispatch("state.updated", handlers.onStateUpdated);
     dispatch("heartbeat", handlers.onHeartbeat);
   }
 

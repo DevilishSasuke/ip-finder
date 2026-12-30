@@ -1,6 +1,8 @@
 import * as api from "./api.js";
 import { appendChildren, clearElement, createElement, setHidden, setText } from "./dom.js";
 import { connectEventStream } from "./events.js";
+import { initExportUi } from "./export-ui.js";
+import { initToolsUi } from "./tools-ui.js";
 
 const POLICIES = ["proxy", "direct"];
 const POLICY_LABELS = { proxy: "PROXY", direct: "DIRECT" };
@@ -41,6 +43,7 @@ const state = {
 };
 
 const els = {};
+let toolsUi = null;
 
 function byId(id) {
   const node = document.getElementById(id);
@@ -179,6 +182,9 @@ function applyJobUpdate(job) {
   state.queue.active_job_id = running ? running.job_id : null;
   renderQueue();
   renderSites();
+  if (job.kind === "benchmark" && toolsUi) {
+    toolsUi.handleJobUpdated(job);
+  }
 }
 
 async function loadQueue() {
@@ -938,6 +944,13 @@ async function reloadAfterSiteEvent(changedKey) {
   }
 }
 
+async function reloadAfterStateEvent() {
+  await Promise.all([loadSites(), loadQueue()]);
+  if (toolsUi) {
+    toolsUi.refreshVisible();
+  }
+}
+
 function connectEvents() {
   state.stream = connectEventStream({
     onStatus: setConnectionStatus,
@@ -945,6 +958,14 @@ function connectEvents() {
     onQueue: applyQueueSnapshot,
     onJob: applyJobUpdate,
     onSiteUpdated: scheduleSiteUpdate,
+    onBenchmarkProgress: (payload) => {
+      if (toolsUi) {
+        toolsUi.handleBenchmarkProgress(payload);
+      }
+    },
+    onStateUpdated: () => {
+      void reloadAfterStateEvent();
+    },
     onHeartbeat: () => setConnectionStatus("connected"),
   });
 }
@@ -984,6 +1005,29 @@ async function start() {
   els.sitesEmpty = byId("sites-empty");
   els.sitesList = byId("sites-list");
   els.refreshButton = byId("refresh-button");
+
+  toolsUi = initToolsUi({
+    onLibraryChanged: async () => {
+      await loadSites();
+    },
+    onStateRestored: async () => {
+      await Promise.all([loadSites(), loadQueue()]);
+      if (toolsUi) {
+        toolsUi.refreshVisible();
+      }
+    },
+    onBenchmarkQueued: (job) => {
+      applyJobUpdate(job);
+    },
+  });
+  initExportUi({
+    onAfterCommit: async () => {
+      await Promise.all([loadSites(), loadQueue()]);
+      if (toolsUi) {
+        toolsUi.refreshVisible();
+      }
+    },
+  });
 
   bindEvents();
   setConnectionStatus("connecting");

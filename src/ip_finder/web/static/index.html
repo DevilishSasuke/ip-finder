@@ -12,9 +12,12 @@
         <h1>ip-finder</h1>
         <p class="subtitle">Local split-tunnel routing library</p>
       </div>
-      <div class="connection" id="connection-status" role="status">
-        <span class="status-dot" aria-hidden="true"></span>
-        <span id="connection-label">Connecting...</span>
+      <div class="topbar-actions">
+        <button type="button" id="tools-open" class="button">Tools</button>
+        <div class="connection" id="connection-status" role="status">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="connection-label">Connecting...</span>
+        </div>
       </div>
     </header>
 
@@ -74,6 +77,130 @@
         <ul id="queue-list" class="queue-list" hidden></ul>
       </section>
 
+      <section class="panel export-panel" aria-labelledby="export-title">
+        <div class="section-header">
+          <h2 id="export-title">Export preview</h2>
+        </div>
+        <p class="hint">
+          Preview, copy and download rendered files in memory. Preview and downloads never
+          change the stored diff state.
+        </p>
+        <form id="export-form" class="export-form" novalidate>
+          <div class="form-field">
+            <label for="export-exporter">Exporter</label>
+            <select id="export-exporter" name="exporter">
+              <option value="clash" selected>clash</option>
+              <option value="keenetic_bat">keenetic_bat</option>
+              <option value="plain">plain</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="export-policy">Policy</label>
+            <select id="export-policy" name="policy">
+              <option value="all" selected>all</option>
+              <option value="proxy">proxy</option>
+              <option value="direct">direct</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="export-mode">Mode</label>
+            <select id="export-mode" name="mode">
+              <option value="all" selected>all</option>
+              <option value="diff">diff</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="export-layout">Layout</label>
+            <select id="export-layout" name="layout">
+              <option value="split" selected>split</option>
+              <option value="combined">combined</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="export-overlap">Overlap strategy</label>
+            <select id="export-overlap" name="overlap">
+              <option value="warn" selected>warn</option>
+              <option value="prefer-direct">prefer-direct</option>
+              <option value="prefer-proxy">prefer-proxy</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="export-proxy-group">Proxy group</label>
+            <input
+              id="export-proxy-group"
+              name="proxy_group"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="PROXY"
+            />
+          </div>
+          <div class="checkbox-row">
+            <label class="checkbox-label">
+              <input id="export-include-passive" name="include_passive" type="checkbox" />
+              <span>Include passive candidates</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="export-include-bgp-prefixes" name="include_bgp_prefixes" type="checkbox" />
+              <span>Include BGP prefixes</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="export-force-shared-cdn" name="force_shared_cdn" type="checkbox" />
+              <span>Force Shared CDN</span>
+            </label>
+          </div>
+          <div class="form-actions">
+            <button type="submit" id="export-preview-button" class="button primary">
+              Preview export
+            </button>
+          </div>
+        </form>
+        <p id="export-feedback" class="feedback" role="status" aria-live="polite" hidden></p>
+        <p id="export-mode-note" class="hint export-mode-note"></p>
+
+        <div id="export-preview" class="export-preview" hidden>
+          <div class="section-header export-preview-header">
+            <h3>Preview</h3>
+            <span id="export-preview-meta" class="meta"></span>
+          </div>
+          <div id="export-warnings-section" class="details-section">
+            <h4>Warnings</h4>
+            <ul id="export-warnings" class="compact-list"></ul>
+            <p id="export-warnings-empty" class="muted" hidden>No export warnings.</p>
+          </div>
+          <div class="details-section">
+            <div class="section-header">
+              <h4>Files</h4>
+              <div id="export-artifact-actions" class="artifact-actions" hidden>
+                <button type="button" id="export-copy-button" class="button button-small">
+                  Copy
+                </button>
+                <button type="button" id="export-download-button" class="button button-small">
+                  Download
+                </button>
+              </div>
+            </div>
+            <div
+              id="export-artifact-tabs"
+              class="artifact-tabs"
+              role="tablist"
+              aria-label="Export artifacts"
+            ></div>
+            <p id="export-artifacts-empty" class="muted" hidden>No files produced.</p>
+            <pre id="export-artifact-content" class="code-block" tabindex="0"></pre>
+          </div>
+          <div id="export-commit-area" class="commit-area" hidden>
+            <p class="hint">
+              Commit diff state moves the diff baseline for this exporter, policy and site set.
+              Only use it after reviewing the preview.
+            </p>
+            <button type="button" id="export-commit-button" class="button commit-button" disabled>
+              Commit diff state
+            </button>
+          </div>
+        </div>
+      </section>
+
       <section id="sites-panel" role="tabpanel" aria-labelledby="tab-proxy">
         <div class="section-header">
           <h2 id="sites-heading">PROXY sites</h2>
@@ -89,6 +216,114 @@
         <div id="sites-list" class="site-list"></div>
       </section>
     </main>
+
+    <div id="tools-modal" class="modal-backdrop" hidden>
+      <div
+        id="tools-dialog"
+        class="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tools-title"
+        tabindex="-1"
+      >
+        <div class="modal-header">
+          <h2 id="tools-title">Tools</h2>
+          <button type="button" id="tools-close" class="button button-small">Close</button>
+        </div>
+        <div class="modal-body">
+          <p id="tools-feedback" class="feedback" role="status" aria-live="polite" hidden></p>
+
+          <section class="tool-section" aria-labelledby="tool-library-title">
+            <h3 id="tool-library-title">Import / Export library JSON</h3>
+            <p class="hint">Transfer the site list without scan history.</p>
+            <div class="tool-actions">
+              <button type="button" id="library-export-button" class="button">
+                Download library JSON
+              </button>
+              <label class="sr-only" for="library-import-file">Library JSON file</label>
+              <input
+                id="library-import-file"
+                class="file-input"
+                type="file"
+                accept=".json,application/json"
+              />
+              <button type="button" id="library-import-button" class="button">
+                Import library
+              </button>
+            </div>
+            <p id="library-import-result" class="feedback" hidden></p>
+          </section>
+
+          <section class="tool-section" aria-labelledby="tool-backup-title">
+            <h3 id="tool-backup-title">Backup / Restore SQLite</h3>
+            <p class="hint">Backups are server-generated temporary files and include WAL data.</p>
+            <div class="tool-actions">
+              <button type="button" id="backup-button" class="button">
+                Download SQLite backup
+              </button>
+              <label class="sr-only" for="restore-file">SQLite backup file</label>
+              <input
+                id="restore-file"
+                class="file-input"
+                type="file"
+                accept=".sqlite,.db,application/octet-stream"
+              />
+            </div>
+            <label class="checkbox-label restore-confirm">
+              <input id="restore-confirm" type="checkbox" />
+              <span>I understand that restoring replaces the current database.</span>
+            </label>
+            <div class="form-actions">
+              <button type="button" id="restore-button" class="button danger">
+                Restore database
+              </button>
+            </div>
+            <p id="restore-result" class="feedback" hidden></p>
+          </section>
+
+          <section class="tool-section" aria-labelledby="tool-benchmark-title">
+            <h3 id="tool-benchmark-title">Benchmark</h3>
+            <p id="benchmark-status" class="feedback">Loading benchmark status...</p>
+            <p id="benchmark-progress-label" class="meta" hidden></p>
+            <progress id="benchmark-progress" aria-label="Benchmark progress" hidden></progress>
+            <div class="tool-actions">
+              <button type="button" id="benchmark-run-button" class="button" disabled>
+                Run benchmark
+              </button>
+            </div>
+            <p id="benchmark-job" class="feedback" hidden></p>
+            <p id="benchmark-error" class="feedback feedback-error" hidden></p>
+            <div id="benchmark-result" class="benchmark-result" hidden>
+              <a
+                id="benchmark-report-link"
+                class="button button-small"
+                href="/api/benchmark/report"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Open HTML report
+              </a>
+              <button type="button" id="benchmark-download-report" class="button button-small">
+                Download HTML
+              </button>
+              <button type="button" id="benchmark-download-summary" class="button button-small">
+                Download JSON
+              </button>
+            </div>
+          </section>
+
+          <section class="tool-section" aria-labelledby="tool-config-title">
+            <div class="section-header">
+              <h3 id="tool-config-title">Current configuration</h3>
+              <button type="button" id="config-refresh-button" class="button button-small">
+                Refresh
+              </button>
+            </div>
+            <div id="config-content" class="config-content"></div>
+          </section>
+        </div>
+      </div>
+    </div>
 
     <script type="module" src="/static/app.js"></script>
   </body>
