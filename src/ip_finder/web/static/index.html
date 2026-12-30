@@ -7,18 +7,89 @@
     <link rel="stylesheet" href="/static/styles.css" />
   </head>
   <body>
-    <main class="shell">
-      <header class="masthead">
+    <header class="topbar">
+      <div class="brand">
         <h1>ip-finder</h1>
         <p class="subtitle">Local split-tunnel routing library</p>
-      </header>
-      <section class="panel">
-        <h2>Web interface skeleton</h2>
-        <p>
-          The local web server is running. Library management will appear here in a later
-          stage.
+      </div>
+      <div class="connection" id="connection-status" role="status">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="connection-label">Connecting...</span>
+      </div>
+    </header>
+
+    <main class="shell">
+      <div id="global-alert" class="alert" role="alert" hidden></div>
+
+      <nav class="policy-tabs" role="tablist" aria-label="Routing policies">
+        <button
+          type="button"
+          class="policy-tab is-active"
+          id="tab-proxy"
+          role="tab"
+          aria-selected="true"
+          aria-controls="sites-panel"
+          data-policy="proxy"
+        >
+          <span>PROXY</span>
+          <span class="count" id="count-proxy">0</span>
+        </button>
+        <button
+          type="button"
+          class="policy-tab"
+          id="tab-direct"
+          role="tab"
+          aria-selected="false"
+          aria-controls="sites-panel"
+          data-policy="direct"
+        >
+          <span>DIRECT</span>
+          <span class="count" id="count-direct">0</span>
+        </button>
+      </nav>
+
+      <section class="panel add-panel" aria-label="Add site">
+        <form id="add-form" class="add-form" novalidate>
+          <label class="sr-only" for="site-url">Site URL</label>
+          <input
+            id="site-url"
+            name="url"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="example.com"
+            aria-describedby="add-feedback"
+          />
+          <button type="submit" id="add-button" class="button primary">Add</button>
+        </form>
+        <p id="add-feedback" class="feedback" role="status" aria-live="polite" hidden></p>
+      </section>
+
+      <section class="panel queue-panel" aria-label="Browser job queue">
+        <div class="section-header">
+          <h2>Queue</h2>
+          <progress id="queue-progress" aria-label="Browser job running" hidden></progress>
+        </div>
+        <p id="queue-summary" class="muted">Queue is idle.</p>
+        <ul id="queue-list" class="queue-list" hidden></ul>
+      </section>
+
+      <section id="sites-panel" role="tabpanel" aria-labelledby="tab-proxy">
+        <div class="section-header">
+          <h2 id="sites-heading">PROXY sites</h2>
+          <button type="button" id="refresh-button" class="button">Refresh</button>
+        </div>
+        <p id="sites-empty" class="empty-state" hidden>
+          No sites in this policy yet. Add a URL above to start building the library.
         </p>
+        <p id="interactive-help" class="hint">
+          Interactive scan opens a visible browser window. Close that window to finish the
+          scan.
+        </p>
+        <div id="sites-list" class="site-list"></div>
       </section>
     </main>
+
+    <script type="module" src="/static/app.js"></script>
   </body>
 </html>

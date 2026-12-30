@@ -114,7 +114,7 @@ def test_static_assets_are_packaged_with_the_web_package() -> None:
     html = index.read_text(encoding="utf-8")
     css = styles.read_text(encoding="utf-8")
     assert 'href="/static/styles.css"' in html
-    assert "<script" not in html.lower()
+    assert '<script type="module" src="/static/app.js"></script>' in html
     assert "http://" not in html and "https://" not in html
     assert "http://" not in css and "https://" not in css
 
