@@ -10,11 +10,13 @@ from typing import Any
 
 from ip_finder import __version__
 from ip_finder.contracts import ScanMode
+from ip_finder.services.export import ExportService
 from ip_finder.services.library import LibraryService
 from ip_finder.services.report import ReportService
 from ip_finder.web.context import WebContext, default_web_context
 from ip_finder.web.csp import report_html_response
 from ip_finder.web.errors import (
+    ExportStateConflictError,
     WebDependencyError,
     error_response,
     register_error_handlers,
@@ -23,6 +25,12 @@ from ip_finder.web.events import (
     DEFAULT_HEARTBEAT_INTERVAL_S,
     SITE_UPDATED_EVENT,
     event_stream,
+)
+from ip_finder.web.export import (
+    export_staging,
+    parse_export_payload,
+    serialize_export_commit,
+    serialize_export_preview,
 )
 from ip_finder.web.jobs import BrowserJobQueue, InvalidJobRequestError, normalize_site_key
 from ip_finder.web.library import (
@@ -362,6 +370,50 @@ def create_app(
         return response
 
     app.add_api_route("/api/reports", report_html, methods=["GET"], include_in_schema=False)
+
+    def open_export() -> ExportService:
+        return ExportService(
+            resolved_context.db_path,
+            config=resolved_context.config,
+            now=resolved_context.now,
+        )
+
+    async def preview_export(request: Any) -> Any:
+        payload = await read_json_object(request)
+        parsed = parse_export_payload(payload)
+        with open_export() as service:
+            preview = service.preview_export(**parsed.service_kwargs())
+        return json_response(serialize_export_preview(preview))
+
+    preview_export.__annotations__["request"] = Request
+    app.add_api_route(
+        "/api/export/preview",
+        preview_export,
+        methods=["POST"],
+        include_in_schema=False,
+    )
+
+    async def commit_export(request: Any) -> Any:
+        payload = await read_json_object(request)
+        parsed = parse_export_payload(payload, require_fingerprint=True)
+        with open_export() as service:
+            preview = service.preview_export(**parsed.service_kwargs())
+            if preview.fingerprint != parsed.fingerprint:
+                raise ExportStateConflictError()
+            with export_staging(resolved_context.paths) as staging:
+                result = service.export(
+                    output_dir=staging,
+                    **parsed.service_kwargs(),
+                )
+        return json_response(serialize_export_commit(result))
+
+    commit_export.__annotations__["request"] = Request
+    app.add_api_route(
+        "/api/export/commit",
+        commit_export,
+        methods=["POST"],
+        include_in_schema=False,
+    )
 
     app.mount("/static", StaticFiles(directory=str(assets_dir)), name="static")
     return app

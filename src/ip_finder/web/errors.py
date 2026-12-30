@@ -81,6 +81,30 @@ class InvalidSiteRequestError(WebRequestError):
     default_message = "Invalid site request."
 
 
+class InvalidExportRequestError(WebRequestError):
+    """Raised when an export preview or commit request is malformed."""
+
+    status_code = 422
+    code = "invalid_export_request"
+    default_message = "Invalid export request."
+
+
+class CommitRequiresDiffError(WebRequestError):
+    """Raised when a caller tries to commit export state outside diff mode."""
+
+    status_code = 422
+    code = "commit_requires_diff"
+    default_message = "Export state can only be committed in diff mode."
+
+
+class ExportStateConflictError(WebRequestError):
+    """Raised when a commit fingerprint no longer matches the preview state."""
+
+    status_code = 409
+    code = "export_preview_stale"
+    default_message = "Export preview is stale. Refresh the preview and try again."
+
+
 def error_payload(code: str, message: str) -> dict[str, dict[str, str]]:
     """Return the unified, safe JSON error envelope."""
     return {"error": {"code": code, "message": message}}
