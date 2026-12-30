@@ -238,6 +238,8 @@ def test_web_mutating_routes_match_expected_set(tmp_path: Path) -> None:
         "/api/export/commit": {"POST"},
         "/api/library/import": {"POST"},
         "/api/restore": {"POST"},
+        "/api/benchmark": {"POST"},
+        "/api/benchmark/run": {"POST"},
     }
 
 

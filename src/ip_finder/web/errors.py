@@ -129,6 +129,22 @@ class ToolStorageError(WebRequestError):
     default_message = "Cannot prepare a temporary file."
 
 
+class BenchmarkUnavailableError(WebRequestError):
+    """Raised when the fixed benchmark specification is missing or invalid."""
+
+    status_code = 404
+    code = "benchmark_unavailable"
+    default_message = "Benchmark specification is unavailable."
+
+
+class BenchmarkResultUnavailableError(WebRequestError):
+    """Raised when no completed benchmark artifacts are held in memory."""
+
+    status_code = 404
+    code = "benchmark_result_unavailable"
+    default_message = "Benchmark result is not available."
+
+
 def error_payload(code: str, message: str) -> dict[str, dict[str, str]]:
     """Return the unified, safe JSON error envelope."""
     return {"error": {"code": code, "message": message}}

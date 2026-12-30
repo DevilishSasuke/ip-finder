@@ -18,6 +18,7 @@ JOB_UPDATED_EVENT = "job.updated"
 QUEUE_UPDATED_EVENT = "queue.updated"
 SITE_UPDATED_EVENT = "site.updated"
 STATE_UPDATED_EVENT = "state.updated"
+BENCHMARK_PROGRESS_EVENT = "benchmark.progress"
 HEARTBEAT_EVENT = "heartbeat"
 SNAPSHOT_EVENT = "snapshot"
 

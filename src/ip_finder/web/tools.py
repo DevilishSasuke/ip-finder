@@ -21,7 +21,7 @@ DATABASE_BACKUP_FILENAME = "ip-finder-backup.sqlite"
 
 
 @contextmanager
-def _server_temp_dir(paths: RuntimePaths, *, prefix: str) -> Iterator[Path]:
+def server_temp_dir(paths: RuntimePaths, *, prefix: str) -> Iterator[Path]:
     parent: Path | None = None
     if paths.is_portable and paths.tmp_dir is not None:
         parent = paths.tmp_dir
@@ -52,7 +52,7 @@ def build_library_export(
     config: AppConfig,
 ) -> bytes:
     """Export the library into a temporary file and return its bytes."""
-    with _server_temp_dir(paths, prefix="ip-finder-library-") as directory:
+    with server_temp_dir(paths, prefix="ip-finder-library-") as directory:
         target = directory / LIBRARY_EXPORT_FILENAME
         export_library(db_path, target, config=config)
         try:
@@ -63,7 +63,7 @@ def build_library_export(
 
 def build_database_backup(paths: RuntimePaths, db_path: Path) -> bytes:
     """Create a SQLite backup in a temporary file and return its bytes."""
-    with _server_temp_dir(paths, prefix="ip-finder-backup-") as directory:
+    with server_temp_dir(paths, prefix="ip-finder-backup-") as directory:
         target = directory / DATABASE_BACKUP_FILENAME
         backup_database(db_path, target)
         try:

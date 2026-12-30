@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -21,6 +22,7 @@ from ip_finder.contracts import ScanMode
 from ip_finder.services.errors import ServiceError
 from ip_finder.web.errors import WebRequestError
 from ip_finder.web.events import (
+    BENCHMARK_PROGRESS_EVENT,
     JOB_UPDATED_EVENT,
     QUEUE_UPDATED_EVENT,
     SITE_UPDATED_EVENT,
@@ -31,6 +33,8 @@ logger = logging.getLogger("ip_finder.web")
 
 DEFAULT_MAX_JOB_HISTORY = 200
 INTERACTIVE_RUNNING_MESSAGE = "Interactive scan is running. Close the browser window to finish."
+BENCHMARK_RUNNING_MESSAGE = "Benchmark is running."
+BENCHMARK_JOB_SITE_KEY = "benchmark"
 _USERINFO_PATTERN = re.compile(r"(://)([^/\s@]+)@")
 _URL_QUERY_PATTERN = re.compile(r"(?i)\b(https?://[^\s?#]+)[?#]\S*")
 _SECRET_PATTERN = re.compile(
@@ -45,6 +49,7 @@ class JobKind(StrEnum):
 
     SCAN = "scan"
     INTERACTIVE = "interactive"
+    BENCHMARK = "benchmark"
 
 
 class JobState(StrEnum):
@@ -100,18 +105,33 @@ class InvalidJobRequestError(WebRequestError):
     default_message = "Invalid job request."
 
 
+class BenchmarkAlreadyActiveError(WebRequestError):
+    """Raised when a benchmark job is already queued or running."""
+
+    status_code = 409
+    code = "benchmark_already_active"
+    default_message = "A benchmark job is already active."
+
+    def __init__(self, existing: JobSnapshot) -> None:
+        super().__init__()
+        self.existing = existing
+
+
+class BenchmarkNotConfiguredError(WebRequestError):
+    """Raised when the queue has no benchmark runner configured."""
+
+    status_code = 503
+    code = "benchmark_unavailable"
+    default_message = "Benchmark execution is unavailable."
+
+
 def _utc(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=UTC)
     return value.astimezone(UTC)
 
 
-def safe_error_message(exc: Exception) -> str:
-    """Return a bounded, credential-free error summary safe to publish."""
-    if isinstance(exc, ServiceError):
-        raw = str(exc).strip() or type(exc).__name__
-    else:
-        raw = f"Unexpected job failure ({type(exc).__name__})."
+def _redact_text(raw: str) -> str:
     collapsed = " ".join(raw.split())
     redacted = _USERINFO_PATTERN.sub(r"\1***@", collapsed)
     redacted = _URL_QUERY_PATTERN.sub(r"\1?[redacted]", redacted)
@@ -121,6 +141,20 @@ def safe_error_message(exc: Exception) -> str:
     if len(redacted) > 300:
         return redacted[:297] + "..."
     return redacted
+
+
+def safe_error_message(exc: Exception) -> str:
+    """Return a bounded, credential-free error summary safe to publish."""
+    if isinstance(exc, ServiceError):
+        raw = str(exc).strip() or type(exc).__name__
+    else:
+        raw = f"Unexpected job failure ({type(exc).__name__})."
+    return _redact_text(raw)
+
+
+def safe_progress_message(message: str) -> str:
+    """Return a bounded, credential-free progress stage safe to publish."""
+    return _redact_text(str(message))
 
 
 def normalize_site_key(site_key: str) -> str:
@@ -177,6 +211,14 @@ class DuplicateActiveJobError(WebRequestError):
     def __init__(self, existing: JobSnapshot) -> None:
         super().__init__()
         self.existing = existing
+
+
+@dataclass(frozen=True, slots=True)
+class BenchmarkArtifacts:
+    """In-memory HTML and JSON artifacts of the latest benchmark run."""
+
+    html: str
+    summary_json: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,6 +287,8 @@ class _Job:
 
 
 JobRunner = Callable[[JobSnapshot], object]
+BenchmarkProgress = Callable[[str], None]
+BenchmarkRunner = Callable[[JobSnapshot, BenchmarkProgress], BenchmarkArtifacts | None]
 
 
 def scan_mode_for_kind(kind: JobKind) -> ScanMode:
@@ -296,6 +340,7 @@ class BrowserJobQueue:
         config: AppConfig | None = None,
         clock: Callable[[], datetime] | None = None,
         runner: JobRunner | None = None,
+        benchmark_runner: BenchmarkRunner | None = None,
         events: EventBroker | None = None,
         site_keys_provider: Callable[[], Iterable[str]] | None = None,
         max_history: int = DEFAULT_MAX_JOB_HISTORY,
@@ -322,6 +367,7 @@ class BrowserJobQueue:
 
         self._clock = resolved_clock
         self._runner = resolved_runner
+        self._benchmark_runner = benchmark_runner
         self._site_keys_provider = resolved_provider
         self._events = EventBroker() if events is None else events
         self._max_history = max_history
@@ -330,6 +376,7 @@ class BrowserJobQueue:
 
         self._condition = threading.Condition()
         self._jobs: dict[str, _Job] = {}
+        self._benchmark_results: dict[str, BenchmarkArtifacts] = {}
         self._pending: deque[str] = deque()
         self._active_job_id: str | None = None
         self._accepting = True
@@ -402,6 +449,8 @@ class BrowserJobQueue:
         ]
         events.append((QUEUE_UPDATED_EVENT, self._queue_snapshot_locked().to_dict()))
         for job in site_updated_jobs:
+            if job.kind is JobKind.BENCHMARK:
+                continue
             events.append(
                 (
                     SITE_UPDATED_EVENT,
@@ -427,10 +476,24 @@ class BrowserJobQueue:
             if victim is None:
                 break
             del self._jobs[victim]
+            self._benchmark_results.pop(victim, None)
 
     def _active_for_site_locked(self, site_key: str) -> _Job | None:
         for job in self._jobs.values():
-            if job.site_key == site_key and job.state in (JobState.QUEUED, JobState.RUNNING):
+            if (
+                job.kind is not JobKind.BENCHMARK
+                and job.site_key == site_key
+                and job.state in (JobState.QUEUED, JobState.RUNNING)
+            ):
+                return job
+        return None
+
+    def _active_benchmark_locked(self) -> _Job | None:
+        for job in self._jobs.values():
+            if job.kind is JobKind.BENCHMARK and job.state in (
+                JobState.QUEUED,
+                JobState.RUNNING,
+            ):
                 return job
         return None
 
@@ -494,6 +557,53 @@ class BrowserJobQueue:
             snapshot = self._job_snapshot_locked(job)
             self._publish(self._events_for_jobs_locked([job]))
         return snapshot
+
+    def enqueue_benchmark(self) -> JobSnapshot:
+        """Queue one benchmark run on the shared single browser worker slot."""
+        if self._benchmark_runner is None:
+            raise BenchmarkNotConfiguredError()
+        with self._condition:
+            if not self._accepting:
+                raise JobQueueClosedError()
+            existing = self._active_benchmark_locked()
+            if existing is not None:
+                raise BenchmarkAlreadyActiveError(self._job_snapshot_locked(existing))
+            self._benchmark_results.clear()
+            job = self._add_job_locked(
+                kind=JobKind.BENCHMARK,
+                site_key=BENCHMARK_JOB_SITE_KEY,
+                batch_id=None,
+                enqueued_at=self._now_locked(),
+            )
+            self._trim_history_locked()
+            self._ensure_worker_locked()
+            self._condition.notify_all()
+            snapshot = self._job_snapshot_locked(job)
+            self._publish(self._events_for_jobs_locked([job]))
+        return snapshot
+
+    def latest_benchmark_result(self) -> tuple[JobSnapshot, BenchmarkArtifacts] | None:
+        """Return the latest completed benchmark job and its in-memory artifacts."""
+        with self._condition:
+            for job_id in reversed(tuple(self._jobs)):
+                artifacts = self._benchmark_results.get(job_id)
+                if artifacts is not None:
+                    return self._job_snapshot_locked(self._jobs[job_id]), artifacts
+            return None
+
+    def _publish_benchmark_progress(self, job_id: str, message: str) -> None:
+        safe_message = safe_progress_message(message)
+        if not safe_message:
+            return
+        with self._condition:
+            job = self._jobs.get(job_id)
+            if job is None or job.state is not JobState.RUNNING:
+                return
+            job.message = safe_message
+        self._events.publish(
+            BENCHMARK_PROGRESS_EVENT,
+            {"job_id": job_id, "message": safe_message},
+        )
 
     def enqueue_refresh(
         self,
@@ -626,14 +736,26 @@ class BrowserJobQueue:
                 job.started_at = self._now_locked()
                 if job.kind is JobKind.INTERACTIVE:
                     job.message = INTERACTIVE_RUNNING_MESSAGE
+                elif job.kind is JobKind.BENCHMARK:
+                    job.message = BENCHMARK_RUNNING_MESSAGE
                 self._active_job_id = job.job_id
                 run_snapshot = self._job_snapshot_locked(job)
                 self._publish(self._events_for_jobs_locked([job]))
                 self._condition.notify_all()
 
             failure: Exception | None = None
+            benchmark_artifacts: BenchmarkArtifacts | None = None
             try:
-                self._runner(run_snapshot)
+                if run_snapshot.kind is JobKind.BENCHMARK:
+                    benchmark_runner = self._benchmark_runner
+                    if benchmark_runner is None:
+                        raise BenchmarkNotConfiguredError()
+                    benchmark_artifacts = benchmark_runner(
+                        run_snapshot,
+                        partial(self._publish_benchmark_progress, run_snapshot.job_id),
+                    )
+                else:
+                    self._runner(run_snapshot)
             except Exception as exc:
                 failure = exc
                 logger.exception("Browser job %s failed", run_snapshot.job_id)
@@ -644,6 +766,9 @@ class BrowserJobQueue:
                 if failure is None:
                     job.state = JobState.SUCCEEDED
                     job.message = None
+                    if job.kind is JobKind.BENCHMARK and benchmark_artifacts is not None:
+                        self._benchmark_results.clear()
+                        self._benchmark_results[job.job_id] = benchmark_artifacts
                 else:
                     job.state = JobState.FAILED
                     job.message = safe_error_message(failure)

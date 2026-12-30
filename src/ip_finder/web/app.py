@@ -15,9 +15,18 @@ from ip_finder.services.export import ExportService
 from ip_finder.services.library import LibraryService
 from ip_finder.services.portability import import_library
 from ip_finder.services.report import ReportService
+from ip_finder.web.benchmark import (
+    BENCHMARK_SUMMARY_FILENAME,
+    benchmark_spec_path,
+    inspect_benchmark_spec,
+    make_benchmark_runner,
+    serialize_benchmark_result,
+)
 from ip_finder.web.context import WebContext, default_web_context
 from ip_finder.web.csp import report_html_response
 from ip_finder.web.errors import (
+    BenchmarkResultUnavailableError,
+    BenchmarkUnavailableError,
     ExportStateConflictError,
     RestoreBlockedError,
     WebDependencyError,
@@ -36,7 +45,13 @@ from ip_finder.web.export import (
     serialize_export_commit,
     serialize_export_preview,
 )
-from ip_finder.web.jobs import BrowserJobQueue, InvalidJobRequestError, normalize_site_key
+from ip_finder.web.jobs import (
+    BenchmarkArtifacts,
+    BrowserJobQueue,
+    InvalidJobRequestError,
+    JobKind,
+    normalize_site_key,
+)
 from ip_finder.web.library import (
     parse_add_site_payload,
     parse_policy_payload,
@@ -132,15 +147,20 @@ def create_app(
     assets_dir = STATIC_DIR if static_dir is None else static_dir
     security_config = SecurityConfig(bind_host=host, bind_port=port)
     sessions = SessionManager(resolved_context.now)
-    queue = (
-        BrowserJobQueue(
-            resolved_context.db_path,
+    if resolved_context.queue is None:
+        benchmark_runner = make_benchmark_runner(
+            paths=resolved_context.paths,
             config=resolved_context.config,
             clock=resolved_context.now,
         )
-        if resolved_context.queue is None
-        else resolved_context.queue
-    )
+        queue = BrowserJobQueue(
+            resolved_context.db_path,
+            config=resolved_context.config,
+            clock=resolved_context.now,
+            benchmark_runner=benchmark_runner,
+        )
+    else:
+        queue = resolved_context.queue
 
     @asynccontextmanager
     async def lifespan(_app: Any) -> AsyncIterator[None]:
@@ -538,6 +558,99 @@ def create_app(
     app.add_api_route(
         "/api/config",
         current_config,
+        methods=["GET"],
+        include_in_schema=False,
+    )
+
+    async def benchmark_status() -> Any:
+        availability = inspect_benchmark_spec(benchmark_spec_path(resolved_context.paths))
+        snapshot = queue.snapshot()
+        latest_job = next(
+            (job for job in reversed(snapshot.jobs) if job.kind is JobKind.BENCHMARK),
+            None,
+        )
+        latest_result = queue.latest_benchmark_result()
+        return json_response(
+            {
+                "available": availability.available,
+                "reason": availability.reason,
+                "sites": availability.sites,
+                "job": None if latest_job is None else latest_job.to_dict(),
+                "result": (
+                    None if latest_result is None else serialize_benchmark_result(latest_result[0])
+                ),
+            }
+        )
+
+    app.add_api_route(
+        "/api/benchmark",
+        benchmark_status,
+        methods=["GET"],
+        include_in_schema=False,
+    )
+    app.add_api_route(
+        "/api/benchmark/status",
+        benchmark_status,
+        methods=["GET"],
+        include_in_schema=False,
+    )
+
+    async def run_benchmark() -> Any:
+        availability = inspect_benchmark_spec(benchmark_spec_path(resolved_context.paths))
+        if not availability.available:
+            raise BenchmarkUnavailableError(availability.reason)
+        snapshot = queue.enqueue_benchmark()
+        return json_response({"job": snapshot.to_dict()}, status_code=202)
+
+    app.add_api_route(
+        "/api/benchmark",
+        run_benchmark,
+        methods=["POST"],
+        include_in_schema=False,
+    )
+    app.add_api_route(
+        "/api/benchmark/run",
+        run_benchmark,
+        methods=["POST"],
+        include_in_schema=False,
+    )
+
+    def require_benchmark_artifacts() -> BenchmarkArtifacts:
+        latest = queue.latest_benchmark_result()
+        if latest is None:
+            raise BenchmarkResultUnavailableError()
+        return latest[1]
+
+    async def benchmark_report() -> Any:
+        artifacts = require_benchmark_artifacts()
+        response = report_html_response(artifacts.html)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    app.add_api_route(
+        "/api/benchmark/report",
+        benchmark_report,
+        methods=["GET"],
+        include_in_schema=False,
+    )
+
+    async def benchmark_summary() -> Any:
+        artifacts = require_benchmark_artifacts()
+        return download_response(
+            artifacts.summary_json.encode("utf-8"),
+            media_type="application/json; charset=utf-8",
+            filename=BENCHMARK_SUMMARY_FILENAME,
+        )
+
+    app.add_api_route(
+        "/api/benchmark/summary",
+        benchmark_summary,
+        methods=["GET"],
+        include_in_schema=False,
+    )
+    app.add_api_route(
+        "/api/benchmark/summary.json",
+        benchmark_summary,
         methods=["GET"],
         include_in_schema=False,
     )
