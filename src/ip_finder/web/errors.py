@@ -105,6 +105,30 @@ class ExportStateConflictError(WebRequestError):
     default_message = "Export preview is stale. Refresh the preview and try again."
 
 
+class InvalidRestoreRequestError(WebRequestError):
+    """Raised when a restore upload lacks explicit confirmation."""
+
+    status_code = 422
+    code = "invalid_restore_request"
+    default_message = "Restore requires explicit confirmation with force=true."
+
+
+class RestoreBlockedError(WebRequestError):
+    """Raised when a restore is attempted while browser jobs are active."""
+
+    status_code = 409
+    code = "restore_blocked"
+    default_message = "Restore is unavailable while browser jobs are active or queued."
+
+
+class ToolStorageError(WebRequestError):
+    """Raised when a server-owned temporary file cannot be prepared."""
+
+    status_code = 500
+    code = "tool_storage_error"
+    default_message = "Cannot prepare a temporary file."
+
+
 def error_payload(code: str, message: str) -> dict[str, dict[str, str]]:
     """Return the unified, safe JSON error envelope."""
     return {"error": {"code": code, "message": message}}

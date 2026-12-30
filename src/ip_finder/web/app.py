@@ -10,13 +10,16 @@ from typing import Any
 
 from ip_finder import __version__
 from ip_finder.contracts import ScanMode
+from ip_finder.services.backup import restore_database
 from ip_finder.services.export import ExportService
 from ip_finder.services.library import LibraryService
+from ip_finder.services.portability import import_library
 from ip_finder.services.report import ReportService
 from ip_finder.web.context import WebContext, default_web_context
 from ip_finder.web.csp import report_html_response
 from ip_finder.web.errors import (
     ExportStateConflictError,
+    RestoreBlockedError,
     WebDependencyError,
     error_response,
     register_error_handlers,
@@ -24,6 +27,7 @@ from ip_finder.web.errors import (
 from ip_finder.web.events import (
     DEFAULT_HEARTBEAT_INTERVAL_S,
     SITE_UPDATED_EVENT,
+    STATE_UPDATED_EVENT,
     event_stream,
 )
 from ip_finder.web.export import (
@@ -54,6 +58,21 @@ from ip_finder.web.security import (
     session_cookie_header,
 )
 from ip_finder.web.server import DEFAULT_HOST, DEFAULT_PORT
+from ip_finder.web.tools import (
+    DATABASE_BACKUP_FILENAME,
+    LIBRARY_EXPORT_FILENAME,
+    build_database_backup,
+    build_library_export,
+    require_restore_confirmation,
+    serialize_config,
+    serialize_library_import_report,
+    upload_temp_dir,
+)
+from ip_finder.web.uploads import (
+    MAX_LIBRARY_JSON_BYTES,
+    MAX_SQLITE_RESTORE_BYTES,
+    single_file_upload,
+)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -102,7 +121,7 @@ def create_app(
         raise ValueError("heartbeat_interval must be positive")
     try:
         from fastapi import FastAPI, Request
-        from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+        from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
         from fastapi.staticfiles import StaticFiles
     except ImportError as exc:
         raise WebDependencyError(
@@ -412,6 +431,114 @@ def create_app(
         "/api/export/commit",
         commit_export,
         methods=["POST"],
+        include_in_schema=False,
+    )
+
+    def download_response(content: bytes, *, media_type: str, filename: str) -> Any:
+        response = Response(content=content, media_type=media_type)
+        response.headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    async def download_library_export() -> Any:
+        payload = build_library_export(
+            resolved_context.paths,
+            resolved_context.db_path,
+            resolved_context.config,
+        )
+        return download_response(
+            payload,
+            media_type="application/json; charset=utf-8",
+            filename=LIBRARY_EXPORT_FILENAME,
+        )
+
+    app.add_api_route(
+        "/api/library/export",
+        download_library_export,
+        methods=["GET"],
+        include_in_schema=False,
+    )
+
+    async def upload_library_import(request: Any) -> Any:
+        async with single_file_upload(
+            request,
+            allowed_fields={"file"},
+            max_bytes=MAX_LIBRARY_JSON_BYTES,
+            temp_dir=upload_temp_dir(resolved_context.paths),
+        ) as upload:
+            report = import_library(
+                resolved_context.db_path,
+                upload.file.temp_path,
+                config=resolved_context.config,
+                now=resolved_context.now,
+            )
+        for site_key in report.added:
+            publish_site_event(site_key, action="imported")
+        return json_response(serialize_library_import_report(report))
+
+    upload_library_import.__annotations__["request"] = Request
+    app.add_api_route(
+        "/api/library/import",
+        upload_library_import,
+        methods=["POST"],
+        include_in_schema=False,
+    )
+
+    async def download_database_backup() -> Any:
+        payload = build_database_backup(resolved_context.paths, resolved_context.db_path)
+        return download_response(
+            payload,
+            media_type="application/octet-stream",
+            filename=DATABASE_BACKUP_FILENAME,
+        )
+
+    app.add_api_route(
+        "/api/backup",
+        download_database_backup,
+        methods=["GET"],
+        include_in_schema=False,
+    )
+
+    def ensure_restore_queue_idle() -> None:
+        snapshot = queue.snapshot()
+        if snapshot.pending_count > 0 or snapshot.running_count > 0:
+            raise RestoreBlockedError()
+
+    async def upload_restore(request: Any) -> Any:
+        ensure_restore_queue_idle()
+        async with single_file_upload(
+            request,
+            allowed_fields={"file", "force"},
+            max_bytes=MAX_SQLITE_RESTORE_BYTES,
+            temp_dir=upload_temp_dir(resolved_context.paths),
+        ) as upload:
+            require_restore_confirmation(upload.fields)
+            ensure_restore_queue_idle()
+            restore_database(upload.file.temp_path, resolved_context.db_path, force=True)
+        queue.events.publish(STATE_UPDATED_EVENT, {"reason": "restore"})
+        return json_response({"restored": True})
+
+    upload_restore.__annotations__["request"] = Request
+    app.add_api_route(
+        "/api/restore",
+        upload_restore,
+        methods=["POST"],
+        include_in_schema=False,
+    )
+
+    async def current_config() -> Any:
+        return json_response(
+            serialize_config(
+                resolved_context.config,
+                resolved_context.paths,
+                db_path=resolved_context.db_path,
+            )
+        )
+
+    app.add_api_route(
+        "/api/config",
+        current_config,
+        methods=["GET"],
         include_in_schema=False,
     )
 

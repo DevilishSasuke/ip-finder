@@ -236,6 +236,8 @@ def test_web_mutating_routes_match_expected_set(tmp_path: Path) -> None:
         "/api/sites/{site_key}/policy": {"PATCH"},
         "/api/export/preview": {"POST"},
         "/api/export/commit": {"POST"},
+        "/api/library/import": {"POST"},
+        "/api/restore": {"POST"},
     }
 
 

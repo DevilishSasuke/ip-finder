@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 JOB_UPDATED_EVENT = "job.updated"
 QUEUE_UPDATED_EVENT = "queue.updated"
 SITE_UPDATED_EVENT = "site.updated"
+STATE_UPDATED_EVENT = "state.updated"
 HEARTBEAT_EVENT = "heartbeat"
 SNAPSHOT_EVENT = "snapshot"
 
