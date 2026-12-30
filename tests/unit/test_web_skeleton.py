@@ -215,7 +215,7 @@ async def test_create_app_serves_static_page_and_health_session_stubs(tmp_path: 
         }
 
 
-def test_web_mutating_routes_are_limited_to_queue_endpoints(tmp_path: Path) -> None:
+def test_web_mutating_routes_match_expected_set(tmp_path: Path) -> None:
     app = create_app(_context(tmp_path))
     mutating_routes: dict[str, set[str]] = {}
     for route in app.routes:
@@ -230,6 +230,10 @@ def test_web_mutating_routes_are_limited_to_queue_endpoints(tmp_path: Path) -> N
         "/api/queue/interactive": {"POST"},
         "/api/queue/refresh": {"POST"},
         "/api/queue/jobs/{job_id}/cancel": {"POST"},
+        "/api/sites": {"POST"},
+        "/api/sites/check": {"POST"},
+        "/api/sites/{site_key}": {"DELETE"},
+        "/api/sites/{site_key}/policy": {"PATCH"},
     }
 
 

@@ -10,14 +10,31 @@ from typing import Any
 
 from ip_finder import __version__
 from ip_finder.contracts import ScanMode
+from ip_finder.services.library import LibraryService
+from ip_finder.services.report import ReportService
 from ip_finder.web.context import WebContext, default_web_context
+from ip_finder.web.csp import report_html_response
 from ip_finder.web.errors import (
     WebDependencyError,
     error_response,
     register_error_handlers,
 )
-from ip_finder.web.events import DEFAULT_HEARTBEAT_INTERVAL_S, event_stream
+from ip_finder.web.events import (
+    DEFAULT_HEARTBEAT_INTERVAL_S,
+    SITE_UPDATED_EVENT,
+    event_stream,
+)
 from ip_finder.web.jobs import BrowserJobQueue, InvalidJobRequestError, normalize_site_key
+from ip_finder.web.library import (
+    parse_add_site_payload,
+    parse_policy_payload,
+    parse_policy_query,
+    parse_url_check_payload,
+    serialize_site_details,
+    serialize_site_entry,
+    serialize_site_overview,
+    serialize_url_check,
+)
 from ip_finder.web.requests import read_json_object
 from ip_finder.web.security import (
     SecurityConfig,
@@ -121,6 +138,21 @@ def create_app(
     app.state.web_events = queue.events
     register_error_handlers(app)
     app.add_middleware(SecurityMiddleware, config=security_config, sessions=sessions)
+
+    def json_response(content: Any, *, status_code: int = 200) -> Any:
+        response = JSONResponse(content=content, status_code=status_code)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def open_library() -> LibraryService:
+        return LibraryService(
+            resolved_context.db_path,
+            config=resolved_context.config,
+            now=resolved_context.now,
+        )
+
+    def publish_site_event(site_key: str, **fields: Any) -> None:
+        queue.events.publish(SITE_UPDATED_EVENT, {"site_key": site_key, **fields})
 
     @app.get("/", include_in_schema=False)
     async def index() -> Any:
@@ -248,6 +280,88 @@ def create_app(
         )
 
     app.add_api_route("/api/events", events, methods=["GET"], include_in_schema=False)
+
+    async def list_sites(policy: str | None = None) -> Any:
+        selected = parse_policy_query(policy)
+        with open_library() as library:
+            overviews = library.library_overview(policy=selected)
+        return json_response({"sites": [serialize_site_overview(item) for item in overviews]})
+
+    app.add_api_route("/api/sites", list_sites, methods=["GET"], include_in_schema=False)
+
+    async def check_site(request: Any) -> Any:
+        payload = await read_json_object(request)
+        url = parse_url_check_payload(payload)
+        with open_library() as library:
+            check = library.check_site_url(url)
+        return json_response(serialize_url_check(check))
+
+    check_site.__annotations__["request"] = Request
+    app.add_api_route("/api/sites/check", check_site, methods=["POST"], include_in_schema=False)
+
+    async def add_site(request: Any) -> Any:
+        payload = await read_json_object(request)
+        url, policy = parse_add_site_payload(payload)
+        with open_library() as library:
+            entry = library.add_site(url, policy=policy)
+        publish_site_event(entry.site_key, action="added", policy=entry.policy.value)
+        return json_response({"site": serialize_site_entry(entry)}, status_code=201)
+
+    add_site.__annotations__["request"] = Request
+    app.add_api_route("/api/sites", add_site, methods=["POST"], include_in_schema=False)
+
+    async def get_site(site_key: str) -> Any:
+        with open_library() as library:
+            details = library.site_details(site_key)
+        return json_response(serialize_site_details(details))
+
+    app.add_api_route("/api/sites/{site_key}", get_site, methods=["GET"], include_in_schema=False)
+
+    async def set_site_policy(site_key: str, request: Any) -> Any:
+        payload = await read_json_object(request)
+        policy = parse_policy_payload(payload)
+        with open_library() as library:
+            entry = library.set_policy(site_key, policy)
+        publish_site_event(
+            entry.site_key,
+            action="policy_changed",
+            policy=entry.policy.value,
+        )
+        return json_response({"site": serialize_site_entry(entry)})
+
+    set_site_policy.__annotations__["request"] = Request
+    app.add_api_route(
+        "/api/sites/{site_key}/policy",
+        set_site_policy,
+        methods=["PATCH"],
+        include_in_schema=False,
+    )
+
+    async def remove_site(site_key: str) -> Any:
+        with open_library() as library:
+            removed = library.remove_site(site_key)
+        publish_site_event(removed, action="removed")
+        return json_response({"removed": True, "site_key": removed})
+
+    app.add_api_route(
+        "/api/sites/{site_key}",
+        remove_site,
+        methods=["DELETE"],
+        include_in_schema=False,
+    )
+
+    async def report_html(site_key: str | None = None, scan_id: str | None = None) -> Any:
+        with ReportService(
+            resolved_context.db_path,
+            config=resolved_context.config,
+            now=resolved_context.now,
+        ) as service:
+            result = service.report(site_key=site_key, scan_id=scan_id, output=None)
+        response = report_html_response(result.html)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    app.add_api_route("/api/reports", report_html, methods=["GET"], include_in_schema=False)
 
     app.mount("/static", StaticFiles(directory=str(assets_dir)), name="static")
     return app

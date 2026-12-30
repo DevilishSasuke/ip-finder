@@ -73,6 +73,14 @@ class InvalidJsonError(WebRequestError):
     default_message = "Request body must be a JSON object."
 
 
+class InvalidSiteRequestError(WebRequestError):
+    """Raised when a site library request body or query is malformed."""
+
+    status_code = 422
+    code = "invalid_site_request"
+    default_message = "Invalid site request."
+
+
 def error_payload(code: str, message: str) -> dict[str, dict[str, str]]:
     """Return the unified, safe JSON error envelope."""
     return {"error": {"code": code, "message": message}}
